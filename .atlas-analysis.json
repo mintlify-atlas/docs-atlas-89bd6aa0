@@ -1,0 +1,125 @@
+{
+  "projectType": "api-service",
+  "projectName": "Hope Apartments API",
+  "projectDescription": "A Node.js REST API that fetches live apartment listings from onOffice, normalizes the data, and serves it to authorized partner clients via API key authentication.",
+  "theme": "sequoia",
+  "primaryColor": "#2563EB",
+  "lightColor": "#DBEAFE",
+  "darkColor": "#1E3A5F",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "environment-variables"
+            ]
+          },
+          {
+            "group": "Authentication",
+            "pages": [
+              "authentication/api-keys",
+              "authentication/jwt-auth"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/partner-integration",
+              "guides/admin-ui",
+              "guides/cli-export",
+              "guides/geocoding",
+              "guides/rate-limiting"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/deployment",
+              "operations/security",
+              "operations/database-setup",
+              "operations/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Partner Endpoints",
+            "pages": [
+              "api-reference/apartments"
+            ]
+          },
+          {
+            "group": "Auth Endpoints",
+            "pages": [
+              "api-reference/auth/login",
+              "api-reference/auth/refresh",
+              "api-reference/auth/logout",
+              "api-reference/auth/me"
+            ]
+          },
+          {
+            "group": "API Key Management",
+            "pages": [
+              "api-reference/api-keys/list",
+              "api-reference/api-keys/create",
+              "api-reference/api-keys/get",
+              "api-reference/api-keys/update",
+              "api-reference/api-keys/revoke",
+              "api-reference/api-keys/reactivate",
+              "api-reference/api-keys/rotate",
+              "api-reference/api-keys/stats"
+            ]
+          },
+          {
+            "group": "Operational",
+            "pages": [
+              "api-reference/audit-logs",
+              "api-reference/health"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Live fetch from onOffice on every request with normalized JSON output",
+    "Partner authentication via X-API-Key header",
+    "Optional database-backed JWT auth for internal users (PostgreSQL)",
+    "Admin UI for managing API keys, viewing stats, and browsing audit logs",
+    "Concurrency protection — single live sync at a time (409 Conflict guard)",
+    "In-memory rate limiting per API key or IP",
+    "CLI export script that writes timestamped JSON files to exports/apartments/",
+    "Bulk geocoding script using Nominatim to enrich apartment coordinates",
+    "Dual OpenAPI documentation surfaces: public partner docs and internal docs",
+    "Railway deployment support"
+  ],
+  "publicApiSurface": [
+    "GET /apartments",
+    "POST /auth/login",
+    "POST /auth/refresh",
+    "POST /auth/logout",
+    "GET /auth/me",
+    "GET /api-keys",
+    "GET /api-keys/stats",
+    "POST /api-keys",
+    "GET /api-keys/:id",
+    "PATCH /api-keys/:id",
+    "POST /api-keys/:id/revoke",
+    "POST /api-keys/:id/reactivate",
+    "POST /api-keys/:id/rotate",
+    "GET /audit-logs",
+    "GET /health",
+    "GET /openapi.json",
+    "GET /openapi.public.json",
+    "GET /docs",
+    "GET /docs/public"
+  ]
+}
