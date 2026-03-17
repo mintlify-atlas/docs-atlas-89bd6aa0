@@ -1,0 +1,63 @@
+---
+title: 'GET /health'
+description: 'Health check endpoint — no authentication required'
+---
+
+<Info>
+  No authentication is required. This endpoint is safe to poll from load balancers and monitoring systems.
+</Info>
+
+## Request
+
+No parameters required.
+
+## Response
+
+### 200 OK
+
+<ResponseField name="status" type="string" required>
+  Always `ok` when the server is running.
+</ResponseField>
+
+<ResponseField name="uptimeSec" type="number" required>
+  Number of seconds the server process has been running.
+</ResponseField>
+
+<ResponseField name="now" type="string" required>
+  Current server time as an ISO 8601 timestamp.
+</ResponseField>
+
+<ResponseField name="authEnabled" type="boolean" required>
+  `true` when both `DATABASE_URL` and `JWT_ACCESS_SECRET` are configured and authentication is active.
+</ResponseField>
+
+## Variants
+
+| Path | Behaviour |
+|------|-----------|
+| `GET /health` | Returns the JSON payload for API clients. When the request includes an `Accept: text/html` header (e.g. a browser), it serves the health HTML page instead. |
+| `GET /health.json` | Always returns the JSON payload, regardless of the `Accept` header. Use this path when you need a guaranteed JSON response from a browser or tool that sets `Accept: text/html`. |
+
+## Example
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://your-domain.com/health
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "status": "ok",
+  "uptimeSec": 3612,
+  "now": "2026-03-17T10:00:00.000Z",
+  "authEnabled": true
+}
+```
+
+</ResponseExample>

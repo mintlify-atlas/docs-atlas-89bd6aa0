@@ -1,0 +1,129 @@
+---
+title: 'GET /audit-logs'
+description: 'List audit log entries (admin and developer only)'
+---
+
+<Info>
+  Authentication required. This endpoint is restricted to users with the `admin` or `developer` role. Pass a valid access token in the `Authorization: Bearer` header.
+</Info>
+
+<Warning>
+  Returns `503 AuditServiceNotConfigured` when `DATABASE_URL` is not set in the server environment.
+</Warning>
+
+## Request
+
+### Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token for a user with the `admin` or `developer` role.
+  Format: `Bearer <accessToken>`.
+</ParamField>
+
+### Query parameters
+
+<ParamField query="action" type="string">
+  Filter by the audit action name (e.g. `api_key_created`, `api_key_revoked`).
+</ParamField>
+
+<ParamField query="resourceType" type="string">
+  Filter by resource type (e.g. `api_key`).
+</ParamField>
+
+<ParamField query="resourceId" type="string">
+  Filter by the ID of the affected resource.
+</ParamField>
+
+<ParamField query="actorUserId" type="string">
+  Filter by the user ID of the actor who performed the action.
+</ParamField>
+
+<ParamField query="actorApiKeyId" type="string">
+  Filter by the API key ID of the actor who performed the action.
+</ParamField>
+
+<ParamField query="partnerId" type="string">
+  Filter by partner ID.
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Maximum number of entries to return.
+</ParamField>
+
+## Response
+
+### 200 OK
+
+<ResponseField name="logs" type="object[]" required>
+  Array of audit log entries matching the applied filters.
+</ResponseField>
+
+## Errors
+
+| Status | Error code | Description |
+|--------|------------|-------------|
+| `401` | `Unauthorized` | Missing, invalid, or expired Bearer token. |
+| `403` | `Forbidden` | The authenticated user does not have the `admin` or `developer` role. |
+| `500` | `AuditLogsFailed` | An unexpected server error occurred while querying the audit log. |
+| `503` | `AuditServiceNotConfigured` | `DATABASE_URL` is not configured. |
+
+## Example
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url 'https://your-domain.com/audit-logs?action=api_key_created&limit=20' \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "logs": [
+    {
+      "id": "log_01xyz",
+      "action": "api_key_created",
+      "resourceType": "api_key",
+      "resourceId": "key_01abc",
+      "actorUserId": "usr_01abc",
+      "actorApiKeyId": null,
+      "partnerId": "partner-a",
+      "ip": "203.0.113.42",
+      "userAgent": "Mozilla/5.0",
+      "metadata": {
+        "partnerId": "partner-a",
+        "keyPrefix": "hope_live_",
+        "role": "partner"
+      },
+      "createdAt": "2026-03-17T10:00:00.000Z"
+    }
+  ]
+}
+```
+
+```json 401
+{
+  "error": "Unauthorized",
+  "message": "Missing Bearer token."
+}
+```
+
+```json 403
+{
+  "error": "Forbidden",
+  "message": "Admin console access requires admin or developer role."
+}
+```
+
+```json 503
+{
+  "error": "AuditServiceNotConfigured",
+  "message": "Audit service requires DATABASE_URL."
+}
+```
+
+</ResponseExample>

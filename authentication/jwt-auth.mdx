@@ -1,0 +1,182 @@
+---
+title: "JWT user authentication"
+description: "Database-backed JWT authentication for admin and developer users"
+---
+
+JWT authentication provides session management for human users — the people who administer the API, manage partner keys, and access internal tooling. It is distinct from [API key authentication](/authentication/api-keys), which partner integrations use to call `GET /apartments`.
+
+<Note>
+  JWT authentication is optional. All auth endpoints (`POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`) return `503 Service Unavailable` until both `DATABASE_URL` and `JWT_ACCESS_SECRET` are configured.
+</Note>
+
+## How it works
+
+Authentication uses a two-token model:
+
+- **Access token** — a short-lived JWT signed with `JWT_ACCESS_SECRET`. Pass this in the `Authorization: Bearer` header to call protected endpoints.
+- **Refresh token** — a long-lived opaque token stored in the database. Use it to obtain a new access token without re-entering credentials.
+
+Refresh tokens are rotated on every use: each call to `POST /auth/refresh` revokes the current token and issues a new one.
+
+## Configuration
+
+Set the following environment variables to enable JWT auth:
+
+| Variable | Required | Default | Description |
+| -------- | -------- | ------- | ----------- |
+| `DATABASE_URL` | Yes | — | PostgreSQL connection string |
+| `JWT_ACCESS_SECRET` | Yes | — | Secret used to sign and verify access tokens |
+| `JWT_ACCESS_TTL` | No | `15m` | Access token lifetime (e.g. `15m`, `1h`) |
+| `AUTH_REFRESH_TOKEN_TTL_DAYS` | No | `30` | Refresh token lifetime in days |
+| `JWT_ISSUER` | No | `hope-apartments-api` | JWT `iss` claim |
+| `JWT_AUDIENCE` | No | `hope-apartments-clients` | JWT `aud` claim |
+
+## User roles
+
+Every user has one or more roles that control which endpoints they can access:
+
+| Role | Access |
+| ---- | ------ |
+| `client` | Read access to protected documentation (`GET /docs`, `GET /openapi.json`) |
+| `developer` | Everything `client` can access, plus full API key management (`POST /api-keys`, `PATCH /api-keys/:id`, revoke, reactivate, rotate) and audit logs |
+| `admin` | Full access — all `developer` permissions plus admin console access |
+
+Only users with the `admin` or `developer` role can sign in to the admin console at `/admin`.
+
+## Logging in
+
+Call `POST /auth/login` with an email and password:
+
+```bash
+curl -X POST "http://localhost:3000/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"replace-me"}'
+```
+
+A successful response returns both tokens and the authenticated user:
+
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "tokenType": "Bearer",
+  "expiresIn": "15m",
+  "refreshToken": "replace_with_refresh_token",
+  "refreshTokenExpiresAt": "2026-04-06T10:00:00.000Z",
+  "refreshTokenTtlDays": 30,
+  "user": {
+    "id": "uuid",
+    "email": "admin@example.com",
+    "fullName": "Admin User",
+    "status": "active",
+    "lastLoginAt": "2026-03-06T10:00:00.000Z",
+    "roles": ["admin"]
+  }
+}
+```
+
+## Calling protected endpoints
+
+Pass the access token in the `Authorization` header:
+
+```bash
+ACCESS_TOKEN="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+
+curl -X GET "http://localhost:3000/auth/me" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+The same header is required for all API key management endpoints (`GET /api-keys`, `POST /api-keys`, etc.).
+
+## Full authentication flow
+
+<Steps>
+  <Step title="Log in">
+    Call `POST /auth/login` with your email and password. Store both the `accessToken` and the `refreshToken` from the response.
+
+    ```bash
+    curl -X POST "http://localhost:3000/auth/login" \
+      -H "Content-Type: application/json" \
+      -d '{"email":"admin@example.com","password":"replace-me"}'
+    ```
+  </Step>
+
+  <Step title="Use the access token">
+    Include the access token as a Bearer token on every protected request. The token is valid for the duration set by `JWT_ACCESS_TTL` (default `15m`).
+
+    ```bash
+    ACCESS_TOKEN="replace_with_bearer_token"
+
+    curl -X GET "http://localhost:3000/auth/me" \
+      -H "Authorization: Bearer ${ACCESS_TOKEN}"
+    ```
+  </Step>
+
+  <Step title="Refresh the session">
+    When the access token expires, call `POST /auth/refresh` with the refresh token to get a new access token and a new refresh token. The old refresh token is immediately revoked.
+
+    ```bash
+    REFRESH_TOKEN="replace_with_refresh_token"
+
+    curl -X POST "http://localhost:3000/auth/refresh" \
+      -H "Content-Type: application/json" \
+      -d "{\"refreshToken\":\"${REFRESH_TOKEN}\"}"
+    ```
+
+    The response has the same shape as the login response.
+  </Step>
+
+  <Step title="Log out">
+    Revoke the refresh token when the session is no longer needed. The server returns `204 No Content` on success.
+
+    ```bash
+    REFRESH_TOKEN="replace_with_refresh_token"
+
+    curl -X POST "http://localhost:3000/auth/logout" \
+      -H "Content-Type: application/json" \
+      -d "{\"refreshToken\":\"${REFRESH_TOKEN}\"}"
+    ```
+  </Step>
+</Steps>
+
+## Token lifetimes
+
+| Token | Controlled by | Default |
+| ----- | ------------- | ------- |
+| Access token | `JWT_ACCESS_TTL` | `15m` |
+| Refresh token | `AUTH_REFRESH_TOKEN_TTL_DAYS` | `30` days |
+
+Set both variables in your `.env` file to override the defaults:
+
+```bash .env
+JWT_ACCESS_TTL=30m
+AUTH_REFRESH_TOKEN_TTL_DAYS=7
+```
+
+## Refresh token rotation
+
+Every call to `POST /auth/refresh` follows the token rotation pattern:
+
+1. The server looks up the incoming refresh token by its SHA-256 hash.
+2. If the token is valid (not revoked, not expired) and the user is active, the token is revoked.
+3. A new refresh token is inserted and returned alongside a fresh access token.
+
+This means each refresh token can only be used once. If a token has already been used or revoked, `POST /auth/refresh` returns `401 Unauthorized`.
+
+## Auth endpoint reference
+
+| Method | Path | Description | Auth required |
+| ------ | ---- | ----------- | ------------- |
+| `POST` | `/auth/login` | Issue access and refresh tokens | None |
+| `POST` | `/auth/refresh` | Rotate refresh token and issue new access token | Refresh token in body |
+| `POST` | `/auth/logout` | Revoke a refresh token | Refresh token in body |
+| `GET` | `/auth/me` | Return the authenticated user's profile | Bearer access token |
+
+## Error responses
+
+| Status | Error code | Cause |
+| ------ | ---------- | ----- |
+| `400` | `BadRequest` | `email` and `password` are missing from the login request |
+| `400` | `BadRequest` | `refreshToken` is missing from a refresh or logout request |
+| `401` | `Unauthorized` | Invalid email or password |
+| `401` | `Unauthorized` | Refresh token is invalid, expired, or already revoked |
+| `503` | `ServiceUnavailable` | `DATABASE_URL` or `JWT_ACCESS_SECRET` is not configured |

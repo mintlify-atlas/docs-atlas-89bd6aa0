@@ -1,97 +1,85 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Hope Apartments API"
+description: "Live apartment data from onOffice, normalized and delivered to partner clients."
 ---
 
-## Setting up
+# Hope Apartments API
 
-Get your documentation site up and running in minutes.
+Hope Apartments API is a Node.js service that fetches live apartment listings from **onOffice**, normalizes the data into a consistent JSON schema, and delivers it to authorized partner integrations via a secure REST API.
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get your first apartment payload in under 5 minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Partner Integration" icon="plug" href="/guides/partner-integration">
+    Connect your platform to the apartments endpoint
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="API Reference" icon="code" href="/api-reference/apartments">
+    Full endpoint documentation with request/response schemas
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Key Authentication" icon="key" href="/authentication/api-keys">
+    Understand how partner access is managed
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How it works
 
-Everything you need to create world-class documentation.
+Every call to `GET /apartments` triggers a live synchronization with onOffice — no stale cache, no scheduled jobs. The API fetches estate records and pictures, normalizes them into a stable JSON schema, and returns the complete apartment list to the authenticated partner.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Partner sends request">
+    The partner calls `GET /apartments` with an `X-API-Key` header containing their issued key.
+  </Step>
+  <Step title="API validates the key">
+    The API looks up the key and verifies it is active and has the `apartments:read` scope.
+  </Step>
+  <Step title="Live sync from onOffice">
+    The API calls onOffice's SmartML API to fetch estate records and estate pictures in batches.
+  </Step>
+  <Step title="Data normalization">
+    Raw onOffice fields are mapped to a clean schema with addresses, rents, room counts, area in square feet, and sorted photos.
+  </Step>
+  <Step title="Response returned">
+    The API returns the `apartments` array and a `meta` block with timing info and record count.
+  </Step>
+</Steps>
 
-## Need inspiration?
+## Key features
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Live onOffice sync" icon="arrows-rotate">
+    Every request fetches fresh data directly from onOffice — no stale exports.
+  </Card>
+  <Card title="API key authentication" icon="shield-check">
+    Per-partner API keys with configurable scopes, environments, and expiry.
+  </Card>
+  <Card title="JWT user auth" icon="user-lock">
+    Optional database-backed JWT authentication for admin and developer users.
+  </Card>
+  <Card title="Admin UI" icon="table-columns">
+    Web dashboard for managing keys, viewing stats, and browsing audit logs.
+  </Card>
+  <Card title="Rate limiting" icon="gauge">
+    In-memory per-key rate limiting with configurable window and request limits.
+  </Card>
+  <Card title="Concurrency guard" icon="lock">
+    Only one live sync runs at a time — concurrent requests receive a 409 response.
+  </Card>
+  <Card title="CLI export" icon="terminal">
+    Export apartment data to timestamped JSON files without running the HTTP server.
+  </Card>
+  <Card title="Geocoding" icon="map-pin">
+    Bulk geocoding script to enrich apartment records with latitude/longitude via Nominatim.
+  </Card>
+</CardGroup>
+
+## Requirements
+
+- **Node.js 18+**
+- **onOffice credentials**: `ONOFFICE_TOKEN` and `ONOFFICE_SECRET`
+- **PostgreSQL** (optional): required for database-backed auth, API key management, and audit logs
+- **JWT secret** (optional): required to enable `/auth/login` and `/auth/me`
+
+<Note>
+  Without `DATABASE_URL` and `JWT_ACCESS_SECRET`, the API still serves `GET /apartments` using static API key validation. The auth, API key management, and audit log endpoints return `503 Service Unavailable` until those variables are configured.
+</Note>

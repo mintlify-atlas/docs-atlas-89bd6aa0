@@ -1,0 +1,71 @@
+---
+title: 'POST /auth/logout'
+description: 'Revoke a refresh token'
+---
+
+<Warning>
+  This endpoint returns `503 AuthNotConfigured` when `DATABASE_URL` or `JWT_ACCESS_SECRET` is not set in the server environment.
+</Warning>
+
+<Note>
+  Revoking a refresh token does not invalidate the access token that was issued alongside it. Access tokens remain valid until they expire. To end a session immediately, stop using the access token.
+</Note>
+
+## Request
+
+### Body
+
+<ParamField body="refreshToken" type="string" required>
+  The refresh token to revoke. If the token is already revoked or does not exist, the server still returns `204` — it does not leak whether the token was valid.
+</ParamField>
+
+## Response
+
+### 204 No Content
+
+The refresh token has been revoked. No response body is returned.
+
+## Errors
+
+| Status | Error code | Description |
+|--------|------------|-------------|
+| `400` | `BadRequest` | `refreshToken` is missing from the request body. |
+| `500` | `AuthLogoutFailed` | An unexpected server error occurred while revoking the token. |
+| `503` | `AuthNotConfigured` | `DATABASE_URL` or `JWT_ACCESS_SECRET` is not configured. |
+
+## Example
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://your-domain.com/auth/logout \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "refreshToken": "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4..."
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 204
+
+```
+
+```json 400
+{
+  "error": "BadRequest",
+  "message": "refreshToken is required."
+}
+```
+
+```json 503
+{
+  "error": "AuthNotConfigured",
+  "message": "Auth requires DATABASE_URL and JWT_ACCESS_SECRET."
+}
+```
+
+</ResponseExample>

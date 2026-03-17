@@ -1,0 +1,139 @@
+---
+title: "Rate limiting"
+description: "Understand and configure the in-memory rate limiter for the apartments endpoint"
+---
+
+The Hope Apartments API includes a built-in in-memory rate limiter for the `GET /apartments` endpoint. It protects the service from excessive onOffice syncs and prevents a single partner from monopolizing the server.
+
+A separate, stricter rate limiter covers the `POST /admin/login` and `POST /auth/login` endpoints to slow down brute-force login attempts.
+
+<Warning>
+  The rate limiter stores all counters in process memory. **Counters reset whenever the server restarts.** If you run multiple server processes (e.g. behind a load balancer), each process maintains its own independent state — there is no shared Redis or distributed counter.
+</Warning>
+
+---
+
+## Default limits
+
+| Limiter | Default window | Default max requests | Enabled by default |
+|---|---|---|---|
+| `GET /apartments` | 60 seconds | 60 requests | Yes |
+| `POST /admin/login` / `POST /auth/login` | 300 seconds | 10 requests | Yes |
+
+---
+
+## How it works
+
+The rate limiter uses fixed windows aligned to wall-clock time. At the start of each window the counter for a key resets to zero. If a request arrives after the counter has already reached `maxRequests`, the server returns `429`.
+
+### Key builder logic for `GET /apartments`
+
+The rate limit is tracked **per API key** when an `X-API-Key` header is present. If the header is absent the limiter falls back to the client IP address:
+
+```
+api_key:<key value>   (when X-API-Key header is present)
+ip:<client IP>        (when X-API-Key header is missing)
+```
+
+This means each partner's quota is isolated — one partner hitting their limit does not affect other partners.
+
+### Key builder logic for login
+
+Login rate limiting keys combine the client IP and the submitted email address:
+
+```
+login:<ip>:<email>    (when email is present in request body)
+login:<ip>            (when email is absent)
+```
+
+---
+
+## Response headers
+
+Every request to `GET /apartments` — whether allowed or blocked — includes these headers:
+
+| Header | Description |
+|---|---|
+| `x-ratelimit-limit` | Maximum requests allowed in the current window |
+| `x-ratelimit-remaining` | Requests remaining in the current window |
+| `x-ratelimit-reset` | Seconds until the current window resets |
+
+When a request is blocked (`429`), an additional header is set:
+
+| Header | Description |
+|---|---|
+| `retry-after` | Seconds to wait before retrying (same value as `x-ratelimit-reset`) |
+
+### Example headers on a passing request
+
+```
+x-ratelimit-limit: 60
+x-ratelimit-remaining: 42
+x-ratelimit-reset: 37
+```
+
+---
+
+## 429 response shape
+
+When the rate limit is exceeded, the API returns HTTP `429` with:
+
+```json
+{
+  "error": "TooManyRequests",
+  "message": "Rate limit exceeded. Max 60 requests per 60s."
+}
+```
+
+For login rate limit violations:
+
+```json
+{
+  "error": "TooManyLoginAttempts",
+  "message": "Too many login attempts. Max 10 requests per 300s."
+}
+```
+
+---
+
+## Configuration
+
+### `GET /apartments` rate limiter
+
+| Environment variable | Default | Description |
+|---|---|---|
+| `EXPORT_API_RATE_LIMIT_ENABLED` | `true` | Set to `false` to disable rate limiting entirely |
+| `EXPORT_API_RATE_LIMIT_WINDOW_SEC` | `60` | Window duration in seconds |
+| `EXPORT_API_RATE_LIMIT_MAX_REQUESTS` | `60` | Maximum requests per window per key |
+
+### Login rate limiter
+
+| Environment variable | Default | Description |
+|---|---|---|
+| `AUTH_LOGIN_RATE_LIMIT_ENABLED` | `true` | Set to `false` to disable login rate limiting |
+| `AUTH_LOGIN_RATE_LIMIT_WINDOW_SEC` | `300` | Window duration in seconds |
+| `AUTH_LOGIN_RATE_LIMIT_MAX_REQUESTS` | `10` | Maximum login attempts per window per IP+email |
+
+### Accepted boolean values
+
+The `_ENABLED` variables accept any of the following as truthy: `1`, `true`, `yes`, `on`. Any of the following as falsy: `0`, `false`, `no`, `off`.
+
+### Example `.env` configuration
+
+```bash
+# Allow 120 requests per 2-minute window
+EXPORT_API_RATE_LIMIT_ENABLED=true
+EXPORT_API_RATE_LIMIT_WINDOW_SEC=120
+EXPORT_API_RATE_LIMIT_MAX_REQUESTS=120
+
+# Tighten login protection to 5 attempts per 10 minutes
+AUTH_LOGIN_RATE_LIMIT_ENABLED=true
+AUTH_LOGIN_RATE_LIMIT_WINDOW_SEC=600
+AUTH_LOGIN_RATE_LIMIT_MAX_REQUESTS=5
+```
+
+---
+
+## Memory management
+
+The rate limiter stores one entry per unique key per window. Stale entries (from windows older than one full window period) are pruned every 100 requests to keep memory usage bounded. No external dependencies (Redis, Memcached, etc.) are required.

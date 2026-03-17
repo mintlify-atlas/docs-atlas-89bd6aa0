@@ -1,0 +1,156 @@
+---
+title: "Environment variables"
+description: "All configuration variables for the Hope Apartments API"
+---
+
+The Hope Apartments API is configured entirely through environment variables. Copy `.env.example` to `.env` and fill in the required values before starting the server.
+
+```bash
+cp .env.example .env
+```
+
+The built-in `.env` loader preserves variables that are already set in the shell environment, so variables exported before startup take precedence over the `.env` file.
+
+## onOffice credentials
+
+These variables control how the API connects to the onOffice upstream. `ONOFFICE_TOKEN` and `ONOFFICE_SECRET` are required for `GET /apartments` to return data.
+
+<ParamField path="ONOFFICE_URL" type="string" default="https://api.onoffice.de/api/stable/api.php">
+  Base URL for the onOffice API. The default points to the stable production endpoint. Only change this if onOffice provides you with a different URL.
+</ParamField>
+
+<ParamField path="ONOFFICE_TOKEN" type="string" required>
+  Your onOffice API token. Provided by onOffice when you set up API access.
+</ParamField>
+
+<ParamField path="ONOFFICE_SECRET" type="string" required>
+  Your onOffice API secret. Used together with `ONOFFICE_TOKEN` to authenticate requests to onOffice.
+</ParamField>
+
+<ParamField path="ONOFFICE_ESTATE_LANGUAGE" type="string" default="ENG">
+  Language code for free-text fields returned by onOffice. Set to `ENG` for English or `DEU` for German. Requires multilingual to be configured in onOffice; otherwise defaults to `DEU`.
+</ParamField>
+
+## Runtime
+
+<ParamField path="NODE_ENV" type="string" default="development">
+  Runtime environment. Use `development` for local work and `production` on the server. Setting this to `production` enables stricter defaults such as SSL for database connections.
+</ParamField>
+
+## Database & JWT
+
+These variables are optional. They enable database-backed user authentication (`POST /auth/login`, `GET /auth/me`) and the admin console. The core `GET /apartments` endpoint works without them.
+
+<Note>
+  The `/auth/login` and `/auth/me` endpoints return `503` until both `DATABASE_URL` and `JWT_ACCESS_SECRET` are set.
+</Note>
+
+<ParamField path="DATABASE_URL" type="string">
+  PostgreSQL connection string for the user and API key database. Required to enable auth endpoints and the admin UI.
+</ParamField>
+
+<ParamField path="DATABASE_SSL" type="string" default="true">
+  Enable SSL for PostgreSQL connections. Recommended in production. Accepts `true` or `false`.
+</ParamField>
+
+<ParamField path="JWT_ACCESS_SECRET" type="string">
+  Long random secret used to sign JWT access tokens. Required to enable `/auth/login` and `/auth/me`. Use a cryptographically random value of at least 32 characters.
+</ParamField>
+
+<ParamField path="JWT_ACCESS_TTL" type="string" default="15m">
+  Lifetime of JWT access tokens. Accepts values in [ms](https://github.com/vercel/ms) format, for example `15m`, `1h`.
+</ParamField>
+
+<ParamField path="AUTH_REFRESH_TOKEN_TTL_DAYS" type="number" default="30">
+  Lifetime of refresh tokens in days.
+</ParamField>
+
+<ParamField path="JWT_ISSUER" type="string" default="hope-apartments-api">
+  `iss` claim embedded in issued JWTs.
+</ParamField>
+
+<ParamField path="JWT_AUDIENCE" type="string" default="hope-apartments-clients">
+  `aud` claim embedded in issued JWTs.
+</ParamField>
+
+<ParamField path="BCRYPT_ROUNDS" type="number" default="12">
+  bcrypt cost factor used when hashing passwords. Higher values are slower but more resistant to brute-force attacks.
+</ParamField>
+
+## API server
+
+<ParamField path="EXPORT_API_PORT" type="number" default="3000">
+  HTTP port the server listens on. You can also set the standard `PORT` variable; `EXPORT_API_PORT` takes precedence.
+</ParamField>
+
+<ParamField path="OPENAPI_SERVER_URL" type="string">
+  Explicit base URL included in the internal OpenAPI document (`GET /openapi.json`). Leave blank to use the request host.
+</ParamField>
+
+<ParamField path="OPENAPI_PUBLIC_SERVER_URL" type="string">
+  Explicit base URL included in the public partner OpenAPI document (`GET /openapi.public.json`). Leave blank to use the request host.
+</ParamField>
+
+## Rate limiting
+
+The API includes two independent in-memory rate limiters: one for `GET /apartments` and one for login endpoints. Both are per-process and reset when the server restarts.
+
+### Apartments endpoint
+
+Rate limiting is keyed by API key when the `X-API-Key` header is present, or by client IP address otherwise.
+
+<ParamField path="EXPORT_API_RATE_LIMIT_ENABLED" type="string" default="true">
+  Enable rate limiting on `GET /apartments`. Accepts `true` or `false`.
+</ParamField>
+
+<ParamField path="EXPORT_API_RATE_LIMIT_WINDOW_SEC" type="number" default="60">
+  Duration of the rate limit window in seconds.
+</ParamField>
+
+<ParamField path="EXPORT_API_RATE_LIMIT_MAX_REQUESTS" type="number" default="60">
+  Maximum number of requests allowed per window per key or IP. Requests beyond this limit receive `429 TooManyRequests`.
+</ParamField>
+
+### Login endpoints
+
+Applies to `POST /auth/login` and `POST /admin/login`. Keyed by IP address and email.
+
+<ParamField path="AUTH_LOGIN_RATE_LIMIT_ENABLED" type="string" default="true">
+  Enable rate limiting on login endpoints. Accepts `true` or `false`.
+</ParamField>
+
+<ParamField path="AUTH_LOGIN_RATE_LIMIT_WINDOW_SEC" type="number" default="300">
+  Duration of the login rate limit window in seconds.
+</ParamField>
+
+<ParamField path="AUTH_LOGIN_RATE_LIMIT_MAX_REQUESTS" type="number" default="10">
+  Maximum number of login attempts allowed per window per IP and email combination.
+</ParamField>
+
+## Geocoding
+
+These variables configure the bulk geocoding script (`npm run geocode:apartments`) and the inline geocoding fallback used by `GET /apartments`. The script uses the Nominatim geocoding service.
+
+<Warning>
+  Nominatim's usage policy requires a descriptive `User-Agent` that identifies your application and includes contact information. Set `GEOCODER_USER_AGENT` accordingly before running the geocoding script.
+</Warning>
+
+<ParamField path="GEOCODER_USER_AGENT" type="string" default="hope-apartments-geocoder/1.0 (ops@example.com)">
+  User-Agent string sent with geocoding requests. Required by the geocoding script. Include your application name and a contact address per provider requirements.
+</ParamField>
+
+<ParamField path="GEOCODER_EMAIL" type="string">
+  Optional contact email added to geocoding queries.
+</ParamField>
+
+<ParamField path="GEOCODER_COUNTRY_CODE" type="string" default="de">
+  ISO 3166-1 alpha-2 country code used to filter geocoding results.
+</ParamField>
+
+<ParamField path="GEOCODER_DELAY_MS" type="number" default="1100">
+  Delay in milliseconds between consecutive geocoding requests. The default of `1100` ms satisfies the Nominatim rate limit of one request per second.
+</ParamField>
+
+<ParamField path="GEOCODER_TIMEOUT_MS" type="number" default="4000">
+  Timeout in milliseconds for the inline geocoding fallback used during `GET /apartments` requests.
+</ParamField>

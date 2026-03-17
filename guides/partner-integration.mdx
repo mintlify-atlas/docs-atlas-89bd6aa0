@@ -1,0 +1,231 @@
+---
+title: "Partner integration guide"
+description: "Step-by-step guide to integrating with the Hope Apartments API"
+---
+
+The Hope Apartments API gives partner systems a single endpoint — `GET /apartments` — that returns a live, normalized snapshot of all published apartments fetched directly from onOffice. This guide walks you through every step from obtaining a key to handling errors in production.
+
+## Prerequisites
+
+- An API key issued by your Hope Apartments administrator (format: `hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy`)
+- HTTPS access to the API host
+- A JSON-capable HTTP client
+
+---
+
+## Integration workflow
+
+<Steps>
+  <Step title="Obtain your API key">
+    Request an API key from your Hope Apartments administrator. Keys are created in the Admin UI or via `POST /api-keys` by a user with an `admin` or `developer` role.
+
+    Your key looks like:
+
+    ```
+    hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy
+    ```
+
+    Store it as a secret environment variable — never hard-code it in source or commit it to version control.
+  </Step>
+
+  <Step title="Make your first request">
+    Send the key in the `X-API-Key` header on every call to `GET /apartments`:
+
+    ```bash
+    API_KEY="hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy"
+
+    curl -X GET "https://api.example.com/apartments" \
+      -H "X-API-Key: ${API_KEY}"
+    ```
+
+    Each request triggers a live sync from onOffice — there is no cache layer between you and the source data.
+  </Step>
+
+  <Step title="Parse the response">
+    A successful response has HTTP status `200` and contains two top-level keys:
+
+    - `apartments` — array of normalized apartment objects
+    - `meta` — request timing and identity metadata
+
+    ```json
+    {
+      "apartments": [
+        {
+          "id": "12345",
+          "address": {
+            "buildingNumber": "10",
+            "streetName": "Musterstraße",
+            "neighborhood": null,
+            "city": "Berlin",
+            "zipCode": "10115"
+          },
+          "latitude": 52.5200,
+          "longitude": 13.4050,
+          "roomsTotal": 3,
+          "bedrooms": 2,
+          "bathrooms": 1,
+          "areaSqft": 753.47,
+          "photos": [
+            {
+              "url": "https://cdn.example.com/photo.jpg",
+              "type": "Titelbild",
+              "title": "Living room",
+              "originalname": "living-room.jpg",
+              "modified": "1709123456"
+            }
+          ],
+          "features": {
+            "elevator": ["Personenaufzug"],
+            "balcony": true,
+            "furnished": null
+          },
+          "description": "Bright top-floor apartment...",
+          "locationDescription": "Located in central Mitte...",
+          "equipmentDescription": "Modern kitchen with dishwasher...",
+          "availability": {
+            "from": "2026-04-01",
+            "until": null
+          },
+          "rent": {
+            "warmRent": 1450.00,
+            "coldRent": 1200.00,
+            "currency": "EUR"
+          },
+          "deposit": "3600",
+          "floorLevel": "4"
+        }
+      ],
+      "meta": {
+        "requestedBy": "partner-a",
+        "authType": "api_key",
+        "count": 84,
+        "startedAt": "2026-03-06T10:00:00.000Z",
+        "finishedAt": "2026-03-06T10:00:03.000Z",
+        "durationMs": 3000
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Handle errors">
+    Check the HTTP status code before accessing `apartments`. See the [Error codes](#error-codes) section below for the full list of errors and recommended retry strategies.
+  </Step>
+</Steps>
+
+---
+
+## Response schema
+
+### Apartment object
+
+Each entry in the `apartments` array contains the following fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Internal onOffice estate ID |
+| `address` | `object` | Structured address (see below) |
+| `latitude` | `number \| null` | Latitude in decimal degrees |
+| `longitude` | `number \| null` | Longitude in decimal degrees |
+| `roomsTotal` | `number \| null` | Total number of rooms (`anzahl_zimmer` or `anzahl_raeume`, falling back to `bedrooms`) |
+| `bedrooms` | `number \| null` | Number of bedrooms (`anzahl_schlafzimmer`) |
+| `bathrooms` | `number \| null` | Number of bathrooms (`anzahl_badezimmer`) |
+| `areaSqft` | `number \| null` | Living area converted from m² to ft² (`wohnflaeche × 10.7639`) |
+| `photos` | `array` | Sorted photo objects (see below) |
+| `features` | `object` | Elevator, balcony, furnished flags (see below) |
+| `description` | `string \| null` | Main apartment description (`objektbeschreibung`) |
+| `locationDescription` | `string \| null` | Neighborhood description (`lage`) |
+| `equipmentDescription` | `string \| null` | Equipment and fixtures description (`ausstatt_beschr`) |
+| `availability` | `object` | Available-from / available-until dates |
+| `rent` | `object` | Warm rent, cold rent, currency |
+| `deposit` | `string \| null` | Deposit amount (`kaution`) |
+| `floorLevel` | `string \| null` | Floor number (`etage`) |
+
+#### address
+
+| Field | Type | Description |
+|---|---|---|
+| `buildingNumber` | `string \| null` | House/building number (`hausnummer`) |
+| `streetName` | `string \| null` | Street name (`strasse`) |
+| `neighborhood` | `array \| null` | Regional additions (`regionaler_zusatz`) |
+| `city` | `string \| null` | City (`ort`) |
+| `zipCode` | `string \| null` | Postal code (`plz`) |
+
+#### photos
+
+Photos are sorted by type priority (`Titelbild` → `Foto` → `Grundriss`) then by `modified` descending.
+
+| Field | Type | Description |
+|---|---|---|
+| `url` | `string` | Full URL to the image |
+| `type` | `string \| null` | Photo category (`Titelbild`, `Foto`, `Grundriss`) |
+| `title` | `string \| null` | Photo title |
+| `originalname` | `string \| null` | Original filename |
+| `modified` | `string \| null` | Unix timestamp of last modification |
+
+#### features
+
+| Field | Type | Description |
+|---|---|---|
+| `elevator` | `array` | Elevator types present (e.g. `["Personenaufzug"]`); empty array if none |
+| `balcony` | `boolean` | `true` if balcony is present; `false` if not; defaults to `false` |
+| `furnished` | `boolean \| null` | `true` / `false` / `null` if not specified |
+
+#### availability
+
+| Field | Type | Description |
+|---|---|---|
+| `from` | `string \| null` | ISO date string for earliest availability (`abdatum`); `null` if not set |
+| `until` | `string \| null` | ISO date string for end of availability (`bisdatum`); `null` if not set |
+
+#### rent
+
+| Field | Type | Description |
+|---|---|---|
+| `warmRent` | `number \| null` | Total rent including utilities in EUR (`warmmiete`) |
+| `coldRent` | `number \| null` | Rent excluding utilities in EUR (`kaltmiete`) |
+| `currency` | `string` | Always `"EUR"` |
+
+### Meta object
+
+| Field | Type | Description |
+|---|---|---|
+| `requestedBy` | `string` | `partnerId` of the API key used for this request |
+| `authType` | `string` | Always `"api_key"` for partner requests |
+| `count` | `number` | Number of apartments returned |
+| `startedAt` | `string` | ISO 8601 timestamp when the onOffice sync began |
+| `finishedAt` | `string` | ISO 8601 timestamp when the sync completed |
+| `durationMs` | `number` | Total sync duration in milliseconds |
+
+---
+
+## Response headers
+
+### X-data-source
+
+Every successful `GET /apartments` response includes:
+
+```
+x-data-source: live-onoffice
+```
+
+This confirms the data was fetched live from onOffice during this request, not served from a cache.
+
+---
+
+## Error codes
+
+| HTTP status | `error` field | Description | What to do |
+|---|---|---|---|
+| `401` | `Unauthorized` | Missing, invalid, or inactive API key | Verify the `X-API-Key` value; check for leading/trailing spaces; confirm the key is active in the Admin UI |
+| `409` | `Conflict` | Another live onOffice sync is already running | Retry after a short delay (a few seconds) |
+| `429` | `TooManyRequests` | Rate limit exceeded | Wait until the window resets; check the `x-ratelimit-reset` header for seconds remaining |
+| `500` | `LiveFetchFailed` | onOffice call or data mapping failed | Check onOffice credentials and connectivity; contact your Hope Apartments administrator |
+
+All error responses share the same shape:
+
+```json
+{
+  "error": "TooManyRequests",
+  "message": "Rate limit exceeded. Max 60 requests per 60s."
+}
+```

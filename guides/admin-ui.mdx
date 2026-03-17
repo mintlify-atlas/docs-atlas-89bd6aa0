@@ -1,0 +1,169 @@
+---
+title: "Admin UI"
+description: "Manage API keys, view stats, and browse audit logs using the web-based admin dashboard"
+---
+
+The Admin UI is a browser-based dashboard for operators who need to manage partner API keys, view usage statistics, and audit recent activity. It is served directly by the API server and requires no separate deployment.
+
+<Note>
+  The Admin UI requires both `DATABASE_URL` and `JWT_ACCESS_SECRET` to be configured. Without these environment variables, the login endpoint returns `503` and the dashboard redirects to the login page indefinitely.
+</Note>
+
+---
+
+## Access and authentication
+
+### Navigating to the dashboard
+
+The Admin UI is available at:
+
+```
+GET /admin
+```
+
+This URL redirects immediately to `/admin/dashboard`. If you do not have a valid admin session cookie, the dashboard redirects you to the login page at `/admin/login`.
+
+### Logging in
+
+Open `/admin/login` in your browser to reach the login form. The form submits credentials to:
+
+```
+POST /admin/login
+```
+
+With a JSON body:
+
+```json
+{
+  "email": "admin@example.com",
+  "password": "your-password"
+}
+```
+
+On success the server sets an `HttpOnly` session cookie and returns the authenticated user object. The session is valid for **8 hours** (`maxAge: 60 * 60 * 8` seconds).
+
+<Note>
+  Admin login uses a **session cookie**, not a Bearer token. You do not need an `Authorization` header to use the Admin UI.
+</Note>
+
+### Session cookie details
+
+| Property | Value |
+|---|---|
+| Lifetime | 8 hours (`maxAge: 28800`) |
+| `HttpOnly` | `true` — not accessible from JavaScript |
+| `SameSite` | `Lax` |
+| `Secure` | `true` in production, `false` otherwise |
+| `Path` | `/` |
+
+### Logging out
+
+Send a `POST /admin/logout` request (or use the logout action in the dashboard). The server clears the session cookie immediately.
+
+---
+
+## Role requirements
+
+Only users with the `admin` or `developer` role can access the Admin UI. Users with the `client` role receive a `403 Forbidden` response when attempting to log in to the admin console.
+
+| Role | Admin UI access |
+|---|---|
+| `admin` | Yes |
+| `developer` | Yes |
+| `client` | No |
+
+---
+
+## What you can do
+
+<CardGroup cols={2}>
+  <Card title="View key stats" icon="chart-bar">
+    See aggregate statistics across all API keys — total keys, active keys, revoked keys, and usage counters.
+  </Card>
+  <Card title="List API keys" icon="list">
+    Browse all registered API keys with their `partnerId`, `name`, `environment`, `role`, and current status.
+  </Card>
+  <Card title="Create API keys" icon="plus">
+    Issue a new key for a partner by specifying `partnerId`, `name`, `environment`, `role`, `scopes`, and optional `notes` or `expiresAt`.
+  </Card>
+  <Card title="Revoke, reactivate, rotate" icon="key">
+    Revoke a compromised key immediately, reactivate a previously revoked key, or rotate a key to issue a new secret atomically while revoking the previous one.
+  </Card>
+  <Card title="Browse audit logs" icon="scroll">
+    View a paginated list of recent audit events. Filter by `action`, `resourceType`, `resourceId`, `actorUserId`, `actorApiKeyId`, or `partnerId`.
+  </Card>
+</CardGroup>
+
+---
+
+## API key management
+
+All key management actions are available both through the Admin UI and directly via the REST API (requires a `Bearer` token from a user with `admin` or `developer` role).
+
+### Create a key
+
+```bash
+ACCESS_TOKEN="replace_with_admin_or_developer_token"
+
+curl -X POST "https://api.example.com/api-keys" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "partnerId": "partner-idealista",
+    "name": "Idealista Production",
+    "environment": "live",
+    "role": "client",
+    "scopes": ["apartments:read"],
+    "notes": "Primary production integration"
+  }'
+```
+
+The response includes the key metadata and a `secret` field. The secret is shown **once only** — store it immediately.
+
+### Rotate a key
+
+```bash
+ACCESS_TOKEN="replace_with_admin_or_developer_token"
+
+curl -X POST "https://api.example.com/api-keys/<id>/rotate" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+Rotation issues a new secret and revokes the previous key atomically. The response includes `previousApiKeyId`, the new `apiKey` object, and the new `secret`.
+
+### Revoke a key
+
+```bash
+curl -X POST "https://api.example.com/api-keys/<id>/revoke" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+### Reactivate a key
+
+```bash
+curl -X POST "https://api.example.com/api-keys/<id>/reactivate" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+---
+
+## Audit logs
+
+Audit logs record every key lifecycle event. You can query them from the Admin UI or directly:
+
+```bash
+curl -X GET "https://api.example.com/audit-logs?partnerId=partner-a&limit=20" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+Supported query parameters:
+
+| Parameter | Description |
+|---|---|
+| `action` | Filter by event type (e.g. `api_key_created`, `api_key_revoked`, `api_key_rotated`) |
+| `resourceType` | Filter by resource type (e.g. `api_key`) |
+| `resourceId` | Filter by specific resource ID |
+| `actorUserId` | Filter by the user who performed the action |
+| `actorApiKeyId` | Filter by the API key used to perform the action |
+| `partnerId` | Filter by partner ID |
+| `limit` | Maximum number of log entries to return |

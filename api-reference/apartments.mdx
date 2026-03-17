@@ -1,0 +1,311 @@
+---
+title: 'GET /apartments'
+description: 'Fetch live apartment data from onOffice'
+---
+
+<Info>
+  Authentication required. Pass your API key in the `X-API-Key` request header.
+</Info>
+
+## Request
+
+### Headers
+
+<ParamField header="X-API-Key" type="string" required>
+  Your partner API key, issued by Hope Apartments.
+</ParamField>
+
+## Response
+
+Returns a JSON object with an `apartments` array and a `meta` object.
+
+### Response headers
+
+| Header | Description |
+|--------|-------------|
+| `x-data-source` | Always `live-onoffice` for live fetches. |
+| `x-ratelimit-limit` | Maximum requests allowed in the current window. |
+| `x-ratelimit-remaining` | Requests remaining in the current window. |
+| `x-ratelimit-reset` | Unix timestamp when the rate limit window resets. |
+
+### Response body
+
+<ResponseField name="apartments" type="Apartment[]" required>
+  Array of normalized apartment objects fetched live from onOffice.
+
+  <Expandable title="Apartment properties">
+    <ResponseField name="id" type="string" required>
+      onOffice estate record ID.
+    </ResponseField>
+
+    <ResponseField name="address" type="object" required>
+      Physical address of the apartment.
+
+      <Expandable title="address properties">
+        <ResponseField name="buildingNumber" type="string | null">
+          House or building number.
+        </ResponseField>
+        <ResponseField name="streetName" type="string | null">
+          Street name.
+        </ResponseField>
+        <ResponseField name="neighborhood" type="string[] | null">
+          Regional sub-area descriptors. An array of strings, or `null` when not present.
+        </ResponseField>
+        <ResponseField name="city" type="string | null">
+          City name.
+        </ResponseField>
+        <ResponseField name="zipCode" type="string | null">
+          Postal code.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="latitude" type="number | null">
+      Geocoded latitude coordinate. `null` when not available.
+    </ResponseField>
+
+    <ResponseField name="longitude" type="number | null">
+      Geocoded longitude coordinate. `null` when not available.
+    </ResponseField>
+
+    <ResponseField name="roomsTotal" type="number | null">
+      Total number of rooms. Derived from `anzahl_zimmer`, `anzahl_raeume`, or `bedrooms`. `null` when not set.
+    </ResponseField>
+
+    <ResponseField name="bedrooms" type="number | null">
+      Number of bedrooms. `null` when not set.
+    </ResponseField>
+
+    <ResponseField name="bathrooms" type="number | null">
+      Number of bathrooms. `null` when not set.
+    </ResponseField>
+
+    <ResponseField name="areaSqft" type="number | null">
+      Living area in square feet, converted from square metres. `null` when not set.
+    </ResponseField>
+
+    <ResponseField name="photos" type="Photo[]" required>
+      Ordered array of photos. Sorted by type (`Titelbild` → `Foto` → `Grundriss`) then by modification date descending.
+
+      <Expandable title="Photo properties">
+        <ResponseField name="url" type="string" required>
+          Full URL to the photo asset.
+        </ResponseField>
+        <ResponseField name="type" type="string | null">
+          Photo category from onOffice. Known values: `Titelbild`, `Foto`, `Grundriss`.
+        </ResponseField>
+        <ResponseField name="title" type="string | null">
+          Display title for the photo.
+        </ResponseField>
+        <ResponseField name="originalname" type="string | null">
+          Original filename of the uploaded asset.
+        </ResponseField>
+        <ResponseField name="modified" type="string | number | null">
+          Last-modified timestamp for the asset.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="features" type="object" required>
+      Amenity flags for the apartment.
+
+      <Expandable title="features properties">
+        <ResponseField name="elevator" type="string[]" required>
+          Elevator types present. Empty array when no elevator is listed.
+        </ResponseField>
+        <ResponseField name="balcony" type="boolean" required>
+          Whether the apartment has a balcony. Defaults to `false` when the source value is unset.
+        </ResponseField>
+        <ResponseField name="furnished" type="boolean | null">
+          Whether the apartment is furnished. `null` when the source value is unset.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="description" type="string | null">
+      Free-text apartment description.
+    </ResponseField>
+
+    <ResponseField name="locationDescription" type="string | null">
+      Free-text description of the surrounding area.
+    </ResponseField>
+
+    <ResponseField name="equipmentDescription" type="string | null">
+      Free-text description of fixtures and fittings.
+    </ResponseField>
+
+    <ResponseField name="availability" type="object" required>
+      Rental availability window.
+
+      <Expandable title="availability properties">
+        <ResponseField name="from" type="string | null">
+          Available-from date in `YYYY-MM-DD` format. `null` when not set.
+        </ResponseField>
+        <ResponseField name="until" type="string | null">
+          Available-until date in `YYYY-MM-DD` format. `null` when not set.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="rent" type="object" required>
+      Rental price information.
+
+      <Expandable title="rent properties">
+        <ResponseField name="warmRent" type="number | null">
+          Warm rent (including utilities) in the listed currency. `null` when not set.
+        </ResponseField>
+        <ResponseField name="coldRent" type="number | null">
+          Cold rent (excluding utilities) in the listed currency. `null` when not set.
+        </ResponseField>
+        <ResponseField name="currency" type="string" required>
+          ISO 4217 currency code. Always `EUR`.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="deposit" type="any | null">
+      Security deposit value as returned by onOffice. Type and format depend on the source data.
+    </ResponseField>
+
+    <ResponseField name="floorLevel" type="any | null">
+      Floor level as returned by onOffice. Type and format depend on the source data.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="meta" type="object" required>
+  Metadata about the request.
+
+  <Expandable title="meta properties">
+    <ResponseField name="requestedBy" type="string" required>
+      Partner ID associated with the API key used to make the request.
+    </ResponseField>
+    <ResponseField name="authType" type="string" required>
+      Authentication method used. Value is `api_key`.
+    </ResponseField>
+    <ResponseField name="count" type="number" required>
+      Total number of apartments returned.
+    </ResponseField>
+    <ResponseField name="startedAt" type="string" required>
+      ISO 8601 timestamp when the onOffice fetch began.
+    </ResponseField>
+    <ResponseField name="finishedAt" type="string" required>
+      ISO 8601 timestamp when the fetch completed.
+    </ResponseField>
+    <ResponseField name="durationMs" type="number" required>
+      Total fetch duration in milliseconds.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Errors
+
+| Status | Error code | Description |
+|--------|------------|-------------|
+| `401` | `Unauthorized` | Missing or invalid `X-API-Key` header. |
+| `409` | `Conflict` | Another live onOffice sync is already running. Retry after a few seconds. |
+| `429` | `TooManyRequests` | Rate limit exceeded. Check the `x-ratelimit-reset` header for when the window resets. |
+| `500` | `LiveFetchFailed` | The onOffice fetch or data mapping failed. Check the `message` field for details. |
+
+## Example
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://your-domain.com/apartments \
+  --header 'X-API-Key: your-api-key-here'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "apartments": [
+    {
+      "id": "123",
+      "address": {
+        "buildingNumber": "12",
+        "streetName": "Musterstraße",
+        "neighborhood": ["Mitte"],
+        "city": "Berlin",
+        "zipCode": "10115"
+      },
+      "latitude": 52.520008,
+      "longitude": 13.404954,
+      "roomsTotal": 3,
+      "bedrooms": 2,
+      "bathrooms": 1,
+      "areaSqft": 538.19,
+      "photos": [
+        {
+          "url": "https://cdn.example.com/photo1.jpg",
+          "type": "Titelbild",
+          "title": "Living room",
+          "originalname": "wohnzimmer.jpg",
+          "modified": 1710000000
+        }
+      ],
+      "features": {
+        "elevator": ["Personenaufzug"],
+        "balcony": true,
+        "furnished": null
+      },
+      "description": "Bright three-room apartment in the heart of Berlin.",
+      "locationDescription": "Central location near public transport.",
+      "equipmentDescription": "Modern kitchen, underfloor heating.",
+      "availability": {
+        "from": "2026-05-01",
+        "until": null
+      },
+      "rent": {
+        "warmRent": 1200,
+        "coldRent": 1000,
+        "currency": "EUR"
+      },
+      "deposit": "3000",
+      "floorLevel": "3"
+    }
+  ],
+  "meta": {
+    "requestedBy": "partner-a",
+    "authType": "api_key",
+    "count": 1,
+    "startedAt": "2026-03-17T10:00:00.000Z",
+    "finishedAt": "2026-03-17T10:00:03.000Z",
+    "durationMs": 3000
+  }
+}
+```
+
+```json 401
+{
+  "error": "Unauthorized",
+  "message": "Missing or invalid X-API-Key."
+}
+```
+
+```json 409
+{
+  "error": "Conflict",
+  "message": "Another live onOffice sync is already running."
+}
+```
+
+```json 429
+{
+  "error": "TooManyRequests",
+  "message": "Rate limit exceeded. Max 60 requests per 60s."
+}
+```
+
+```json 500
+{
+  "error": "LiveFetchFailed",
+  "message": "HTTP 502. Bad gateway."
+}
+```
+
+</ResponseExample>

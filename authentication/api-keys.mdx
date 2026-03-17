@@ -1,0 +1,208 @@
+---
+title: "API key authentication"
+description: "How partner clients authenticate using X-API-Key"
+---
+
+Partner clients authenticate every request to `GET /apartments` by passing an API key in the `X-API-Key` header. The API validates the key against a PostgreSQL database, checks that it is active and not expired, and records the usage in the audit log.
+
+<Warning>
+  Treat API keys as secrets. Never commit a key to source control, log it, or share it in plaintext. If a key is exposed in a screenshot, chat message, or log file, rotate it immediately.
+</Warning>
+
+## Key format
+
+Every API key follows this structure:
+
+```
+hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy
+```
+
+| Segment | Description |
+| ------- | ----------- |
+| `hop` | Fixed prefix identifying the service |
+| `live` or `test` | Environment the key belongs to |
+| `xxxxxxxxxxxx` | 12-character hex identifier (the key prefix, used for lookups) |
+| `yyyyyyyyyyyyyyyy` | 32-character base64url secret |
+
+The key prefix (`hop_live_xxxxxxxxxxxx`) is stored in the database and used to look up the record. The full secret is hashed with SHA-256 before storage — the raw value is only returned once, at creation or rotation.
+
+## Making a request
+
+Pass the key in the `X-API-Key` header on every call to `GET /apartments`:
+
+```bash
+API_KEY="hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy"
+
+curl -X GET "http://localhost:3000/apartments" \
+  -H "X-API-Key: ${API_KEY}"
+```
+
+A successful response returns the apartment list and request metadata:
+
+```json
+{
+  "apartments": [],
+  "meta": {
+    "requestedBy": "partner-idealista",
+    "authType": "api_key",
+    "count": 84,
+    "startedAt": "2026-03-06T10:00:00.000Z",
+    "finishedAt": "2026-03-06T10:00:03.000Z",
+    "durationMs": 3000
+  }
+}
+```
+
+## Key properties
+
+Each API key record exposes the following fields:
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `publicId` | string | The key prefix (`hop_live_xxxxxxxxxxxx`), used as the stable identifier in API requests |
+| `partnerId` | string | Identifies the partner this key belongs to (e.g. `partner-idealista`) |
+| `name` | string | Human-readable label for the key (e.g. `Idealista Production`) |
+| `environment` | `live` \| `test` | The environment this key is valid for |
+| `role` | string | Access role — defaults to `client` |
+| `scopes` | string[] | Permissions granted to the key — typically `["apartments:read"]` |
+| `notes` | string \| null | Optional free-text notes about the key's purpose |
+| `isActive` | boolean | Whether the key is currently active |
+| `expiresAt` | ISO 8601 \| null | Optional expiry date; the key is rejected after this timestamp |
+| `revokedAt` | ISO 8601 \| null | Set when the key is revoked |
+| `lastUsedAt` | ISO 8601 \| null | Timestamp of the most recent successful request |
+| `createdAt` | ISO 8601 \| null | When the key was created |
+
+## Creating a key
+
+Only users with the `admin` or `developer` role can create API keys. You need a valid JWT access token from `POST /auth/login` to call the management endpoints.
+
+<Steps>
+  <Step title="Obtain a JWT access token">
+    Log in with an admin or developer account:
+
+    ```bash
+    curl -X POST "http://localhost:3000/auth/login" \
+      -H "Content-Type: application/json" \
+      -d '{"email":"admin@example.com","password":"replace-me"}'
+    ```
+
+    The response includes an `accessToken`. Store it for the next step.
+  </Step>
+
+  <Step title="Create the key">
+    Call `POST /api-keys` with the required fields. `partnerId` and `name` are required.
+
+    ```bash
+    ACCESS_TOKEN="replace_with_admin_or_developer_token"
+
+    curl -X POST "http://localhost:3000/api-keys" \
+      -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "partnerId": "partner-idealista",
+        "name": "Idealista Production",
+        "environment": "live",
+        "role": "client",
+        "scopes": ["apartments:read"],
+        "notes": "Primary production integration"
+      }'
+    ```
+
+    The response contains the key record and the `secret` — the full raw key value:
+
+    ```json
+    {
+      "apiKey": {
+        "publicId": "hop_live_a1b2c3d4e5f6",
+        "partnerId": "partner-idealista",
+        "name": "Idealista Production",
+        "environment": "live",
+        "role": "client",
+        "scopes": ["apartments:read"],
+        "notes": "Primary production integration",
+        "isActive": true,
+        "expiresAt": null,
+        "revokedAt": null,
+        "lastUsedAt": null,
+        "createdAt": "2026-03-06T10:00:00.000Z"
+      },
+      "secret": "hop_live_a1b2c3d4e5f6_ABCDEFGHIJKLMNOPabcdefgh"
+    }
+    ```
+
+    <Warning>
+      The `secret` is returned only once. Copy it immediately and store it in a secrets manager. It cannot be retrieved again — you must rotate the key if it is lost.
+    </Warning>
+  </Step>
+
+  <Step title="Deliver the key to the partner">
+    Pass the full `secret` value to the partner through a secure channel. The partner uses this value as-is in the `X-API-Key` header.
+  </Step>
+</Steps>
+
+<Info>
+  See the [Create API key](/api-reference/api-keys/create) API reference for the full request and response schema.
+</Info>
+
+## Key lifecycle
+
+Keys move through the following states:
+
+```
+create → active
+              │
+              ├── revoke  → revoked  ──► reactivate → active
+              │
+              └── rotate  → new active key issued
+                            old key revoked atomically
+```
+
+### Revoke a key
+
+Revoking a key immediately blocks all requests that use it:
+
+```bash
+ACCESS_TOKEN="replace_with_admin_or_developer_token"
+KEY_ID="hop_live_a1b2c3d4e5f6"
+
+curl -X POST "http://localhost:3000/api-keys/${KEY_ID}/revoke" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+### Rotate a key
+
+Rotation issues a new key with the same properties and atomically revokes the old one. The new secret is returned once in the response.
+
+```bash
+ACCESS_TOKEN="replace_with_admin_or_developer_token"
+KEY_ID="hop_live_a1b2c3d4e5f6"
+
+curl -X POST "http://localhost:3000/api-keys/${KEY_ID}/rotate" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+The response includes `previousApiKeyId`, the new `apiKey` record, and the new `secret`.
+
+### Reactivate a key
+
+A revoked key can be reactivated if it has not expired:
+
+```bash
+ACCESS_TOKEN="replace_with_admin_or_developer_token"
+KEY_ID="hop_live_a1b2c3d4e5f6"
+
+curl -X POST "http://localhost:3000/api-keys/${KEY_ID}/reactivate" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}"
+```
+
+## Authentication errors
+
+| Status | Error code | Cause |
+| ------ | ---------- | ----- |
+| `401` | `Unauthorized` | `X-API-Key` header is missing |
+| `401` | `Unauthorized` | Key format is invalid (`invalid_format`) |
+| `401` | `Unauthorized` | Key is inactive, revoked, or expired |
+| `401` | `Unauthorized` | Secret does not match the stored hash (`invalid_secret`) |
+| `503` | `ApiKeyAuthNotConfigured` | `DATABASE_URL` is not set |
+
+Failed authentication attempts are written to the audit log with the action `api_key_auth_failed`.

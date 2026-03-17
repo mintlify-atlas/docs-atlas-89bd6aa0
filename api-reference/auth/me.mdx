@@ -1,0 +1,109 @@
+---
+title: 'GET /auth/me'
+description: 'Get the profile of the currently authenticated user'
+---
+
+<Warning>
+  This endpoint returns `503 AuthNotConfigured` when `DATABASE_URL` or `JWT_ACCESS_SECRET` is not set in the server environment.
+</Warning>
+
+<Info>
+  Authentication required. Pass your access token in the `Authorization: Bearer` header.
+</Info>
+
+## Request
+
+### Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token obtained from `POST /auth/login` or `POST /auth/refresh`.
+  Format: `Bearer <accessToken>`.
+</ParamField>
+
+## Response
+
+### 200 OK
+
+<ResponseField name="user" type="object" required>
+  Profile of the authenticated user.
+
+  <Expandable title="user properties">
+    <ResponseField name="id" type="string" required>
+      Unique user ID.
+    </ResponseField>
+    <ResponseField name="email" type="string" required>
+      User email address.
+    </ResponseField>
+    <ResponseField name="fullName" type="string | null">
+      User's full name.
+    </ResponseField>
+    <ResponseField name="status" type="string" required>
+      Account status. Active users have `active`.
+    </ResponseField>
+    <ResponseField name="lastLoginAt" type="string | null">
+      ISO 8601 timestamp of the last login.
+    </ResponseField>
+    <ResponseField name="roles" type="string[]" required>
+      Role codes assigned to the user (e.g. `admin`, `developer`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Errors
+
+| Status | Error code | Description |
+|--------|------------|-------------|
+| `401` | `Unauthorized` | Missing, invalid, or expired Bearer token. |
+| `404` | `NotFound` | No user record was found for the ID in the token. |
+| `500` | `AuthProfileFailed` | An unexpected server error occurred while loading the profile. |
+| `503` | `AuthNotConfigured` | `DATABASE_URL` or `JWT_ACCESS_SECRET` is not configured. |
+
+## Example
+
+<RequestExample>
+
+```bash cURL
+curl --request GET \
+  --url https://your-domain.com/auth/me \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "user": {
+    "id": "usr_01abc",
+    "email": "user@example.com",
+    "fullName": "Jane Smith",
+    "status": "active",
+    "lastLoginAt": "2026-03-17T10:00:00.000Z",
+    "roles": ["developer"]
+  }
+}
+```
+
+```json 401
+{
+  "error": "Unauthorized",
+  "message": "Missing Bearer token."
+}
+```
+
+```json 404
+{
+  "error": "NotFound",
+  "message": "User not found."
+}
+```
+
+```json 503
+{
+  "error": "AuthNotConfigured",
+  "message": "Auth requires DATABASE_URL and JWT_ACCESS_SECRET."
+}
+```
+
+</ResponseExample>

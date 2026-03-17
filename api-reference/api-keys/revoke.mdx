@@ -1,0 +1,104 @@
+---
+title: 'Revoke API key'
+description: 'Permanently deactivate an API key.'
+---
+
+Sets `isActive` to `false` and records a `revokedAt` timestamp on the key. The key immediately stops authenticating requests.
+
+**`POST /api-keys/:id/revoke`**
+
+<Note>
+  **Revoke vs. rotate:** Revoking permanently deactivates a key and leaves it in place. Use revoke when a key has been compromised or is no longer needed. Use [rotate](/api-reference/api-keys/rotate) when you want to replace a key with a new one atomically — rotate revokes the old key and issues a new secret in a single operation.
+</Note>
+
+## Authentication
+
+Requires a Bearer token from a user with the `admin` or `developer` role.
+
+```
+Authorization: Bearer <token>
+```
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  The key prefix (e.g. `hop_live_a1b2c3d4e5f6`) or internal database ID.
+</ParamField>
+
+## Response
+
+<ResponseField name="apiKey" type="object" required>
+  The revoked API key object. `isActive` is `false`.
+
+  <Expandable title="ApiKey properties">
+    <ResponseField name="keyPrefix" type="string" required>
+      Stable public identifier.
+    </ResponseField>
+    <ResponseField name="partnerId" type="string" required>
+      The partner this key belongs to.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Human-readable label.
+    </ResponseField>
+    <ResponseField name="environment" type="string" required>
+      `live` or `test`.
+    </ResponseField>
+    <ResponseField name="role" type="string" required>
+      `client`, `developer`, or `admin`.
+    </ResponseField>
+    <ResponseField name="scopes" type="string[]" required>
+      Granted scopes.
+    </ResponseField>
+    <ResponseField name="notes" type="string | null" required>
+      Attached notes, or `null`.
+    </ResponseField>
+    <ResponseField name="expiresAt" type="string | null" required>
+      Expiration timestamp, or `null`.
+    </ResponseField>
+    <ResponseField name="isActive" type="boolean" required>
+      Always `false` after a successful revoke.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string" required>
+      ISO 8601 creation timestamp.
+    </ResponseField>
+    <ResponseField name="lastUsedAt" type="string | null" required>
+      ISO 8601 timestamp of the most recent successful authentication, or `null`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Example
+
+```bash
+curl --request POST \
+  --url https://api.hopeapartments.com/api-keys/hop_live_a1b2c3d4e5f6/revoke \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{
+  "apiKey": {
+    "keyPrefix": "hop_live_a1b2c3d4e5f6",
+    "partnerId": "partner-abc",
+    "name": "Production integration",
+    "environment": "live",
+    "role": "client",
+    "scopes": ["apartments:read"],
+    "notes": null,
+    "expiresAt": null,
+    "isActive": false,
+    "createdAt": "2026-01-15T10:00:00.000Z",
+    "lastUsedAt": "2026-03-10T08:22:11.000Z"
+  }
+}
+```
+
+## Errors
+
+| Status | Error code | Description |
+|--------|-----------|-------------|
+| `401` | `Unauthorized` | Missing or invalid Bearer token. |
+| `403` | `Forbidden` | Authenticated user does not have `admin` or `developer` role. |
+| `404` | `NotFound` | No API key matches the provided `id`. |
+| `503` | `ApiKeyServiceNotConfigured` | `DATABASE_URL` is not configured. |
+| `500` | `ApiKeyRevokeFailed` | Unexpected server error. |

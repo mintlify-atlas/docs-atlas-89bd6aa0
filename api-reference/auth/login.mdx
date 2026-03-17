@@ -1,0 +1,150 @@
+---
+title: 'POST /auth/login'
+description: 'Authenticate with email and password to receive JWT tokens'
+---
+
+<Warning>
+  This endpoint returns `503 AuthNotConfigured` when `DATABASE_URL` or `JWT_ACCESS_SECRET` is not set in the server environment.
+</Warning>
+
+## Request
+
+### Body
+
+<ParamField body="email" type="string" required>
+  Email address of the user account.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password for the user account.
+</ParamField>
+
+## Response
+
+### 200 OK
+
+<ResponseField name="accessToken" type="string" required>
+  Short-lived JWT access token. Include this in the `Authorization: Bearer` header for protected endpoints.
+</ResponseField>
+
+<ResponseField name="tokenType" type="string" required>
+  Always `Bearer`.
+</ResponseField>
+
+<ResponseField name="expiresIn" type="number" required>
+  Access token lifetime in seconds.
+</ResponseField>
+
+<ResponseField name="refreshToken" type="string" required>
+  Long-lived refresh token. Use it with `POST /auth/refresh` to obtain a new access token.
+</ResponseField>
+
+<ResponseField name="refreshTokenExpiresAt" type="string" required>
+  ISO 8601 timestamp when the refresh token expires.
+</ResponseField>
+
+<ResponseField name="refreshTokenTtlDays" type="number" required>
+  Refresh token lifetime in days.
+</ResponseField>
+
+<ResponseField name="user" type="object" required>
+  Profile of the authenticated user.
+
+  <Expandable title="user properties">
+    <ResponseField name="id" type="string" required>
+      Unique user ID.
+    </ResponseField>
+    <ResponseField name="email" type="string" required>
+      User email address.
+    </ResponseField>
+    <ResponseField name="fullName" type="string | null">
+      User's full name.
+    </ResponseField>
+    <ResponseField name="status" type="string" required>
+      Account status. Active users have `active`.
+    </ResponseField>
+    <ResponseField name="lastLoginAt" type="string | null">
+      ISO 8601 timestamp of the previous login, updated by this request.
+    </ResponseField>
+    <ResponseField name="roles" type="string[]" required>
+      Role codes assigned to the user (e.g. `admin`, `developer`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Errors
+
+| Status | Error code | Description |
+|--------|------------|-------------|
+| `400` | `BadRequest` | `email` or `password` is missing from the request body. |
+| `401` | `Unauthorized` | Credentials are invalid or the user account is not active. |
+| `429` | `TooManyLoginAttempts` | Too many login attempts from this IP / email combination. |
+| `500` | `AuthLoginFailed` | An unexpected server error occurred during authentication. |
+| `503` | `AuthNotConfigured` | `DATABASE_URL` or `JWT_ACCESS_SECRET` is not configured. |
+
+## Example
+
+<RequestExample>
+
+```bash cURL
+curl --request POST \
+  --url https://your-domain.com/auth/login \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "user@example.com",
+    "password": "supersecret"
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "tokenType": "Bearer",
+  "expiresIn": 900,
+  "refreshToken": "dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4...",
+  "refreshTokenExpiresAt": "2026-04-16T10:00:00.000Z",
+  "refreshTokenTtlDays": 30,
+  "user": {
+    "id": "usr_01abc",
+    "email": "user@example.com",
+    "fullName": "Jane Smith",
+    "status": "active",
+    "lastLoginAt": "2026-03-17T10:00:00.000Z",
+    "roles": ["developer"]
+  }
+}
+```
+
+```json 400
+{
+  "error": "BadRequest",
+  "message": "email and password are required."
+}
+```
+
+```json 401
+{
+  "error": "Unauthorized",
+  "message": "Invalid email or password."
+}
+```
+
+```json 429
+{
+  "error": "TooManyLoginAttempts",
+  "message": "Too many login attempts. Max 10 requests per 300s."
+}
+```
+
+```json 503
+{
+  "error": "AuthNotConfigured",
+  "message": "Auth requires DATABASE_URL and JWT_ACCESS_SECRET."
+}
+```
+
+</ResponseExample>

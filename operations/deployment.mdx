@@ -1,0 +1,150 @@
+---
+title: "Deployment"
+description: "Deploy the Hope Apartments API on Railway"
+---
+
+The Hope Apartments API is designed to run on Railway behind Railway's managed HTTPS endpoint or a custom domain. This guide walks you through creating a Railway project, setting environment variables, and verifying a successful deployment.
+
+<Note>
+  The API must be served over HTTPS in production. Railway provides managed TLS automatically for every deployment, so no additional certificate configuration is needed unless you attach a custom domain.
+</Note>
+
+## Prerequisites
+
+Before you deploy, make sure you have:
+
+- A [Railway](https://railway.app) account
+- This repository connected to a Railway project
+- Valid onOffice credentials (`ONOFFICE_TOKEN` and `ONOFFICE_SECRET`)
+- A PostgreSQL database for user authentication and API key management (optional — `GET /apartments` works without it)
+
+## Deploy steps
+
+<Steps>
+  <Step title="Create a new Railway project">
+    Log in to Railway and create a new project. You can start from scratch or use the Railway dashboard to import an existing repository.
+  </Step>
+
+  <Step title="Connect your repository">
+    In the Railway project settings, connect your GitHub repository. Railway automatically detects the Node.js runtime and installs dependencies on every push.
+  </Step>
+
+  <Step title="Set environment variables">
+    Open the **Variables** panel for your service and add the required variables listed below. Railway injects `PORT` automatically — do not set it manually.
+
+    **Required:**
+
+    ```bash
+    NODE_ENV=production
+    ONOFFICE_TOKEN=your_onoffice_token
+    ONOFFICE_SECRET=your_onoffice_secret
+    DATABASE_URL=postgres://user:pass@host:port/db
+    JWT_ACCESS_SECRET=replace_with_a_long_random_secret
+    ```
+
+    **Optional (with defaults):**
+
+    ```bash
+    ONOFFICE_URL=https://api.onoffice.de/api/stable/api.php
+    EXPORT_API_RATE_LIMIT_ENABLED=true
+    EXPORT_API_RATE_LIMIT_WINDOW_SEC=60
+    EXPORT_API_RATE_LIMIT_MAX_REQUESTS=60
+    JWT_ACCESS_TTL=15m
+    AUTH_REFRESH_TOKEN_TTL_DAYS=30
+    JWT_ISSUER=hope-apartments-api
+    JWT_AUDIENCE=hope-apartments-clients
+    BCRYPT_ROUNDS=12
+    DATABASE_SSL=true
+    ```
+
+    <Note>
+      Do not upload your local `.env` file to Railway. Set each variable individually in the Railway dashboard or via the Railway CLI.
+    </Note>
+  </Step>
+
+  <Step title="Deploy the service">
+    Trigger a deployment from the Railway dashboard or push to your connected branch. Railway installs dependencies and starts the server with:
+
+    <CodeGroup>
+
+    ```bash npm start
+    npm start
+    ```
+
+    ```bash node directly
+    node api-server.js
+    ```
+
+    </CodeGroup>
+
+    The server binds to the port Railway injects via the `PORT` environment variable, falling back to `EXPORT_API_PORT` or `3000` if running locally.
+  </Step>
+
+  <Step title="Verify the deployment">
+    Once the deployment completes, run the following checks against your Railway service URL:
+
+    ```bash
+    # Health check — should return 200
+    curl https://your-service.railway.app/health
+
+    # Swagger UI — should load without errors
+    curl -I https://your-service.railway.app/docs/public
+
+    # Apartments endpoint — requires a valid X-API-Key
+    curl https://your-service.railway.app/apartments \
+      -H "X-API-Key: hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy"
+    ```
+  </Step>
+</Steps>
+
+## Environment variable reference
+
+### Required variables
+
+| Variable | Description |
+| -------- | ----------- |
+| `NODE_ENV` | Set to `production` to enable production defaults (SSL, secure cookies, HTTPS protocol detection). |
+| `ONOFFICE_TOKEN` | Your onOffice API token. Required for `GET /apartments`. |
+| `ONOFFICE_SECRET` | Your onOffice API secret. Required for `GET /apartments`. |
+| `DATABASE_URL` | PostgreSQL connection string. Required for user auth, API key management, and audit logs. |
+| `JWT_ACCESS_SECRET` | Secret used to sign JWT access tokens. Required to enable `/auth/login` and `/auth/me`. |
+
+### Injected by Railway
+
+| Variable | Description |
+| -------- | ----------- |
+| `PORT` | HTTP port where the server listens. Railway sets this automatically — do not override it. |
+
+### Optional variables
+
+| Variable | Default | Description |
+| -------- | ------- | ----------- |
+| `ONOFFICE_URL` | `https://api.onoffice.de/api/stable/api.php` | onOffice API endpoint. |
+| `DATABASE_SSL` | `true` in production | Whether to use SSL for the PostgreSQL connection. |
+| `JWT_ACCESS_TTL` | `15m` | JWT access token lifetime. |
+| `AUTH_REFRESH_TOKEN_TTL_DAYS` | `30` | Refresh token lifetime in days. |
+| `JWT_ISSUER` | `hope-apartments-api` | JWT `iss` claim. |
+| `JWT_AUDIENCE` | `hope-apartments-clients` | JWT `aud` claim. |
+| `BCRYPT_ROUNDS` | `12` | bcrypt cost factor for password hashing. |
+| `EXPORT_API_RATE_LIMIT_ENABLED` | `true` | Enable in-memory rate limiting on `GET /apartments`. |
+| `EXPORT_API_RATE_LIMIT_WINDOW_SEC` | `60` | Rate limit window in seconds. |
+| `EXPORT_API_RATE_LIMIT_MAX_REQUESTS` | `60` | Maximum requests per window per API key (or IP if no key). |
+
+## Graceful shutdown
+
+The server handles `SIGTERM` and `SIGINT` to shut down cleanly. When Railway stops or restarts a deployment, it sends `SIGTERM`, and the server stops accepting new connections, waits for in-flight requests to complete, then exits with code `0`.
+
+```js
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+```
+
+This means Railway rolling deployments do not drop active requests.
+
+## Custom domain
+
+If you want a branded URL such as `api.example.com`, add it in Railway's **Domains** settings for your service and update partner integrations to use that base URL. Railway provisions a TLS certificate automatically for custom domains.
+
+## Partner access
+
+Partner access is managed through API keys, not Railway environment variables. Create and manage keys using the admin UI at `/admin` or the `/api-keys` endpoint. See [API key authentication](/authentication/api-keys) for details.

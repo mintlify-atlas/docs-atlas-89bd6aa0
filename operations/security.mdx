@@ -1,0 +1,165 @@
+---
+title: "Security"
+description: "Security model, best practices, and key management guidelines"
+---
+
+This page covers the security model for the Hope Apartments API, including credential handling, API key storage, JWT configuration, transport requirements, and incident response.
+
+<Warning>
+  If a secret is exposed in a screenshot, chat message, log file, or source control commit, rotate it immediately. Do not wait to investigate first — revoke the key, issue a new one, then review the logs.
+</Warning>
+
+## Credentials and secrets
+
+### Never commit `.env`
+
+Your `.env` file contains live credentials. It is listed in `.gitignore` and must never be committed to source control. Use Railway's **Variables** panel or a secrets manager to store production values.
+
+### Generating strong secrets
+
+Use a cryptographically random generator for all secrets:
+
+```bash
+# Generate a 64-character hex secret suitable for JWT_ACCESS_SECRET
+openssl rand -hex 32
+
+# Or using Node.js
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+## API key security
+
+### Key format
+
+Every API key follows the pattern:
+
+```
+hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy
+```
+
+The `hop_live_xxxxxxxxxxxx` segment is the key prefix, stored in the database for lookups. The full 32-character secret after the last underscore is hashed with **SHA-256** before storage — the raw value is only returned once, at creation or rotation.
+
+### Storage model
+
+| What is stored | How it is stored |
+| -------------- | ---------------- |
+| Key prefix (`hop_live_xxxxxxxxxxxx`) | Plaintext — used as the lookup identifier |
+| Full key secret | SHA-256 hash — never stored in plaintext |
+
+Incoming requests are validated by hashing the supplied key and comparing it against the stored hash using a constant-time comparison to prevent timing attacks.
+
+### Key management practices
+
+- Issue a unique key per partner. Never share a key between multiple partners.
+- Use descriptive partner IDs (`partner-idealista`, `partner-roombae`) to make audit logs meaningful.
+- Remove inactive or revoked keys promptly.
+- Rotate keys on a regular schedule, and immediately if exposure is suspected.
+
+## Password hashing
+
+User passwords are hashed with **bcrypt** before storage. The cost factor is controlled by `BCRYPT_ROUNDS`, which defaults to `12`. Increasing this value increases hashing time and resistance to brute force.
+
+```bash
+# .env
+BCRYPT_ROUNDS=12
+```
+
+Do not lower `BCRYPT_ROUNDS` below `10` in production.
+
+## JWT security
+
+JWT access tokens are signed with `JWT_ACCESS_SECRET` using the HS256 algorithm. Configure the issuer and audience claims to prevent tokens issued for one service from being accepted by another.
+
+| Variable | Default | Purpose |
+| -------- | ------- | ------- |
+| `JWT_ACCESS_SECRET` | _(required)_ | Signing secret. Use at least 256 bits of entropy. |
+| `JWT_ACCESS_TTL` | `15m` | Token lifetime. Short TTL limits the exposure window if a token is leaked. |
+| `JWT_ISSUER` | `hope-apartments-api` | Populates the `iss` claim. |
+| `JWT_AUDIENCE` | `hope-apartments-clients` | Populates the `aud` claim. |
+| `AUTH_REFRESH_TOKEN_TTL_DAYS` | `30` | Refresh token lifetime. Refresh tokens are stored hashed in the database. |
+
+<Tip>
+  Keep `JWT_ACCESS_TTL` short (15 minutes or less). Refresh tokens are rotated on each use, so partners and users can maintain sessions without a long-lived access token.
+</Tip>
+
+## Admin session cookie
+
+The admin UI (`/admin`) uses an `HttpOnly` session cookie set by `POST /admin/login`. The cookie has the following properties:
+
+| Property | Value |
+| -------- | ----- |
+| `HttpOnly` | `true` — inaccessible to JavaScript, prevents XSS token theft |
+| `Secure` | `true` in production — cookie only sent over HTTPS |
+| `SameSite` | `Lax` — prevents CSRF on cross-site navigations |
+| `Path` | `/` |
+| `MaxAge` | `28800` seconds (8 hours) |
+
+Because the cookie is `HttpOnly`, client-side JavaScript cannot read the token. This protects the admin session even if a malicious script runs on the page.
+
+## Transport security
+
+- Serve the API **only over HTTPS** in production. Railway provides managed TLS automatically.
+- If you run behind a custom reverse proxy (Nginx, Caddy), terminate TLS at the proxy and forward requests over a private network.
+- Optionally restrict inbound access to known IP ranges at the firewall level.
+
+<Note>
+  `DATABASE_SSL` defaults to `true` when `NODE_ENV=production`. The database connection uses `rejectUnauthorized: false` to accept Railway's managed PostgreSQL certificates. Set `DATABASE_SSL=false` only for local development against an unencrypted database.
+</Note>
+
+## Request validation
+
+- API key validation uses constant-time comparison against the SHA-256 hash to prevent timing-based enumeration.
+- Rate limiting is enabled by default on `GET /apartments` (60 requests per 60 seconds per API key or IP).
+- Rate limiting is also enabled by default on `POST /auth/login` and `POST /admin/login` (10 requests per 300 seconds per IP and email combination).
+- Raw API key values are never logged.
+
+## Operational hardening
+
+- Run the API as a non-root system user.
+- Keep the Node.js runtime and OS packages patched.
+- Configure a firewall to allow only ports 22, 80, and 443.
+- Monitor logs for repeated `401`, `409`, and `500` patterns — these may indicate brute-force attempts or upstream issues.
+
+## Incident response
+
+If you suspect a key or secret has been compromised:
+
+<Steps>
+  <Step title="Rotate the affected key immediately">
+    Use `POST /api-keys/:id/rotate` or the admin UI to issue a new key and atomically revoke the old one.
+
+    ```bash
+    ACCESS_TOKEN="replace_with_admin_or_developer_token"
+    KEY_ID="hop_live_a1b2c3d4e5f6"
+
+    curl -X POST "https://your-service.railway.app/api-keys/${KEY_ID}/rotate" \
+      -H "Authorization: Bearer ${ACCESS_TOKEN}"
+    ```
+  </Step>
+
+  <Step title="Issue new credentials to the partner">
+    Deliver the new `secret` from the rotation response to the affected partner through a secure channel.
+  </Step>
+
+  <Step title="Revoke the old key if rotation was not used">
+    If you created a new key instead of rotating, explicitly revoke the old one:
+
+    ```bash
+    curl -X POST "https://your-service.railway.app/api-keys/${KEY_ID}/revoke" \
+      -H "Authorization: Bearer ${ACCESS_TOKEN}"
+    ```
+  </Step>
+
+  <Step title="Review the audit log">
+    Check the audit log for suspicious activity from the compromised key:
+
+    ```bash
+    curl "https://your-service.railway.app/audit-logs?actorApiKeyId=${KEY_ID}&limit=100" \
+      -H "Authorization: Bearer ${ACCESS_TOKEN}"
+    ```
+  </Step>
+
+  <Step title="Notify the affected partner">
+    Inform the partner that their key has been rotated, why, and provide the replacement key.
+  </Step>
+</Steps>

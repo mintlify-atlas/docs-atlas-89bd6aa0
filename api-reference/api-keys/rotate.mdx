@@ -1,0 +1,114 @@
+---
+title: 'Rotate API key'
+description: 'Atomically replace an API key with a new one.'
+---
+
+Creates a replacement key that inherits the same `partnerId`, `name`, `environment`, `role`, `scopes`, `notes`, and `expiresAt` as the original, then revokes the original key — all within a single database transaction. The new key's secret is returned once.
+
+**`POST /api-keys/:id/rotate`**
+
+<Warning>
+  Store the `secret` value immediately and securely. It is returned only in this response and is never stored in plain text. Update any systems using the old key before the old key is needed again — it is revoked as part of this operation.
+</Warning>
+
+## Authentication
+
+Requires a Bearer token from a user with the `admin` or `developer` role.
+
+```
+Authorization: Bearer <token>
+```
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  The key prefix (e.g. `hop_live_a1b2c3d4e5f6`) or internal database ID of the key to replace.
+</ParamField>
+
+## Response
+
+<ResponseField name="previousApiKeyId" type="string" required>
+  The `keyPrefix` of the key that was revoked by this rotation.
+</ResponseField>
+
+<ResponseField name="apiKey" type="object" required>
+  The newly created replacement key.
+
+  <Expandable title="ApiKey properties">
+    <ResponseField name="keyPrefix" type="string" required>
+      Stable public identifier for the new key. Format: `hop_live_xxxxxxxxxxxx` or `hop_test_xxxxxxxxxxxx`.
+    </ResponseField>
+    <ResponseField name="partnerId" type="string" required>
+      Inherited from the rotated key.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Inherited from the rotated key.
+    </ResponseField>
+    <ResponseField name="environment" type="string" required>
+      `live` or `test`, inherited from the rotated key.
+    </ResponseField>
+    <ResponseField name="role" type="string" required>
+      `client`, `developer`, or `admin`, inherited from the rotated key.
+    </ResponseField>
+    <ResponseField name="scopes" type="string[]" required>
+      Inherited from the rotated key.
+    </ResponseField>
+    <ResponseField name="notes" type="string | null" required>
+      Inherited from the rotated key.
+    </ResponseField>
+    <ResponseField name="expiresAt" type="string | null" required>
+      Inherited from the rotated key.
+    </ResponseField>
+    <ResponseField name="isActive" type="boolean" required>
+      Always `true` for a newly rotated key.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string" required>
+      ISO 8601 creation timestamp of the new key.
+    </ResponseField>
+    <ResponseField name="lastUsedAt" type="string | null" required>
+      Always `null` for a newly rotated key.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="secret" type="string" required>
+  The full API key string for the new key. Use this value in `X-API-Key` request headers. Returned **once only** — store it immediately.
+</ResponseField>
+
+## Example
+
+```bash
+curl --request POST \
+  --url https://api.hopeapartments.com/api-keys/hop_live_a1b2c3d4e5f6/rotate \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{
+  "previousApiKeyId": "hop_live_a1b2c3d4e5f6",
+  "apiKey": {
+    "keyPrefix": "hop_live_f6e5d4c3b2a1",
+    "partnerId": "partner-abc",
+    "name": "Production integration",
+    "environment": "live",
+    "role": "client",
+    "scopes": ["apartments:read"],
+    "notes": null,
+    "expiresAt": null,
+    "isActive": true,
+    "createdAt": "2026-03-17T12:00:00.000Z",
+    "lastUsedAt": null
+  },
+  "secret": "hop_live_f6e5d4c3b2a1_Kn7qYsLpM2wCxBvZjRtEuIdO"
+}
+```
+
+## Errors
+
+| Status | Error code | Description |
+|--------|-----------|-------------|
+| `401` | `Unauthorized` | Missing or invalid Bearer token. |
+| `403` | `Forbidden` | Authenticated user does not have `admin` or `developer` role. |
+| `404` | `NotFound` | No API key matches the provided `id`. |
+| `503` | `ApiKeyServiceNotConfigured` | `DATABASE_URL` is not configured. |
+| `500` | `ApiKeyRotateFailed` | Unexpected server error. |

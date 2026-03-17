@@ -1,0 +1,142 @@
+---
+title: 'Create API key'
+description: 'Issue a new API key for a partner.'
+---
+
+Creates a new API key and returns the full key secret **once**. The secret cannot be retrieved again after this response.
+
+**`POST /api-keys`**
+
+<Warning>
+  Store the `secret` value immediately and securely. It is returned only in this response and is never stored in plain text. If you lose it, you must rotate the key to obtain a new secret.
+</Warning>
+
+## Authentication
+
+Requires a Bearer token from a user with the `admin` or `developer` role.
+
+```
+Authorization: Bearer <token>
+```
+
+## Request body
+
+<ParamField body="partnerId" type="string" required>
+  The partner to associate this key with.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  A human-readable label for the key (e.g. `"Production integration"`).
+</ParamField>
+
+<ParamField body="environment" type="string" default="live">
+  Target environment. Must be `live` or `test`. Defaults to `live`.
+</ParamField>
+
+<ParamField body="role" type="string" default="client">
+  Permission role for the key. One of `client`, `developer`, or `admin`. Defaults to `client`.
+</ParamField>
+
+<ParamField body="scopes" type="string[]" default="[&quot;apartments:read&quot;]">
+  Array of scope strings granted to the key. Defaults to `["apartments:read"]`.
+</ParamField>
+
+<ParamField body="notes" type="string">
+  Optional free-text notes for internal reference.
+</ParamField>
+
+<ParamField body="expiresAt" type="string">
+  Optional ISO 8601 expiration timestamp. If omitted, the key does not expire.
+</ParamField>
+
+## Response `201`
+
+<ResponseField name="apiKey" type="object" required>
+  The newly created API key object.
+
+  <Expandable title="ApiKey properties">
+    <ResponseField name="keyPrefix" type="string" required>
+      Stable public identifier. Format: `hop_live_xxxxxxxxxxxx` or `hop_test_xxxxxxxxxxxx`. Use this to address the key in subsequent requests.
+    </ResponseField>
+    <ResponseField name="partnerId" type="string" required>
+      The partner this key belongs to.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Human-readable label.
+    </ResponseField>
+    <ResponseField name="environment" type="string" required>
+      `live` or `test`.
+    </ResponseField>
+    <ResponseField name="role" type="string" required>
+      `client`, `developer`, or `admin`.
+    </ResponseField>
+    <ResponseField name="scopes" type="string[]" required>
+      Granted scopes.
+    </ResponseField>
+    <ResponseField name="notes" type="string | null" required>
+      Attached notes, or `null`.
+    </ResponseField>
+    <ResponseField name="expiresAt" type="string | null" required>
+      Expiration timestamp, or `null`.
+    </ResponseField>
+    <ResponseField name="isActive" type="boolean" required>
+      Always `true` for a newly created key.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string" required>
+      ISO 8601 creation timestamp.
+    </ResponseField>
+    <ResponseField name="lastUsedAt" type="string | null" required>
+      Always `null` for a newly created key.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="secret" type="string" required>
+  The full API key string to use in `X-API-Key` request headers. Returned **once only** — store it immediately.
+</ResponseField>
+
+## Example
+
+```bash
+curl --request POST \
+  --url https://api.hopeapartments.com/api-keys \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "partnerId": "partner-abc",
+    "name": "Production integration",
+    "environment": "live",
+    "role": "client",
+    "scopes": ["apartments:read"],
+    "expiresAt": "2027-01-01T00:00:00.000Z"
+  }'
+```
+
+```json
+{
+  "apiKey": {
+    "keyPrefix": "hop_live_a1b2c3d4e5f6",
+    "partnerId": "partner-abc",
+    "name": "Production integration",
+    "environment": "live",
+    "role": "client",
+    "scopes": ["apartments:read"],
+    "notes": null,
+    "expiresAt": "2027-01-01T00:00:00.000Z",
+    "isActive": true,
+    "createdAt": "2026-03-17T12:00:00.000Z",
+    "lastUsedAt": null
+  },
+  "secret": "hop_live_a1b2c3d4e5f6_Rz9mXkLqW3vBtNpYcJeOuHdA"
+}
+```
+
+## Errors
+
+| Status | Error code | Description |
+|--------|-----------|-------------|
+| `400` | `BadRequest` | `partnerId` or `name` is missing from the request body. |
+| `401` | `Unauthorized` | Missing or invalid Bearer token. |
+| `403` | `Forbidden` | Authenticated user does not have `admin` or `developer` role. |
+| `503` | `ApiKeyServiceNotConfigured` | `DATABASE_URL` is not configured. |
+| `500` | `ApiKeyCreateFailed` | Unexpected server error. |

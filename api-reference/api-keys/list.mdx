@@ -1,0 +1,95 @@
+---
+title: 'List API keys'
+description: 'Retrieve all API keys in the system.'
+---
+
+Returns every API key record, ordered by creation date descending. The raw secret is never included in list responses.
+
+**`GET /api-keys`**
+
+## Authentication
+
+Requires a Bearer token from a user with the `admin` or `developer` role.
+
+```
+Authorization: Bearer <token>
+```
+
+## Response
+
+<ResponseField name="apiKeys" type="ApiKey[]" required>
+  Ordered list of API key objects, newest first.
+
+  <Expandable title="ApiKey properties">
+    <ResponseField name="keyPrefix" type="string" required>
+      Stable public identifier for the key. Format: `hop_live_xxxxxxxxxxxx` or `hop_test_xxxxxxxxxxxx`. Use this value to address the key in other endpoints.
+    </ResponseField>
+    <ResponseField name="partnerId" type="string" required>
+      The partner this key belongs to.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Human-readable label for the key.
+    </ResponseField>
+    <ResponseField name="environment" type="string" required>
+      Either `live` or `test`.
+    </ResponseField>
+    <ResponseField name="role" type="string" required>
+      Permission level: `client`, `developer`, or `admin`.
+    </ResponseField>
+    <ResponseField name="scopes" type="string[]" required>
+      List of granted scopes, e.g. `["apartments:read"]`.
+    </ResponseField>
+    <ResponseField name="notes" type="string | null" required>
+      Optional free-text notes attached to the key.
+    </ResponseField>
+    <ResponseField name="expiresAt" type="string | null" required>
+      ISO 8601 expiration timestamp, or `null` if the key does not expire.
+    </ResponseField>
+    <ResponseField name="isActive" type="boolean" required>
+      Whether the key is currently active and can authenticate requests.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string" required>
+      ISO 8601 timestamp of key creation.
+    </ResponseField>
+    <ResponseField name="lastUsedAt" type="string | null" required>
+      ISO 8601 timestamp of the most recent successful authentication, or `null` if the key has never been used.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Example
+
+```bash
+curl --request GET \
+  --url https://api.hopeapartments.com/api-keys \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{
+  "apiKeys": [
+    {
+      "keyPrefix": "hop_live_a1b2c3d4e5f6",
+      "partnerId": "partner-abc",
+      "name": "Production key",
+      "environment": "live",
+      "role": "client",
+      "scopes": ["apartments:read"],
+      "notes": null,
+      "expiresAt": null,
+      "isActive": true,
+      "createdAt": "2025-01-15T10:00:00.000Z",
+      "lastUsedAt": "2026-03-10T08:22:11.000Z"
+    }
+  ]
+}
+```
+
+## Errors
+
+| Status | Error code | Description |
+|--------|-----------|-------------|
+| `401` | `Unauthorized` | Missing or invalid Bearer token. |
+| `403` | `Forbidden` | Authenticated user does not have `admin` or `developer` role. |
+| `503` | `ApiKeyServiceNotConfigured` | `DATABASE_URL` is not configured. |
+| `500` | `ApiKeysListFailed` | Unexpected server error. |

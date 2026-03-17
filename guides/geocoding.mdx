@@ -1,0 +1,181 @@
+---
+title: "Geocoding"
+description: "Enrich apartment records with geocoded coordinates using the bulk geocoding script"
+---
+
+The geocoding script fetches apartment addresses live from onOffice and resolves latitude/longitude coordinates using the Nominatim geocoding provider. Results are written to CSV and JSON files in `exports/geocoding/`. These files can be used to update onOffice records in bulk using the import CSV.
+
+---
+
+## Running the script
+
+```bash
+npm run geocode:apartments
+```
+
+This invokes `node scripts/geocode-apartments.js`. By default the script:
+
+1. Loads environment variables from `.env`
+2. Fetches all published estate address records live from onOffice
+3. Skips estates that already have both `breitengrad` (latitude) and `laengengrad` (longitude) set
+4. Geocodes remaining addresses using Nominatim
+5. Saves results to three output files
+
+---
+
+## The `--force` flag
+
+By default, estates that already have valid coordinates are skipped with status `skipped_existing`. To recalculate coordinates for all estates regardless of existing values, pass `--force`:
+
+```bash
+npm run geocode:apartments -- --force
+```
+
+---
+
+## Output files
+
+All output files are written to `exports/geocoding/` (created automatically). Each run produces three files with the same timestamp prefix:
+
+| File | Description |
+|---|---|
+| `geocoded-apartments_<timestamp>.csv` | Detailed CSV with all fields |
+| `geocoded-apartments_<timestamp>_onoffice-import.csv` | Minimal CSV for direct onOffice import |
+| `geocoded-apartments_<timestamp>.json` | Full results and run metadata as JSON |
+
+Timestamp format: `YYYY-MM-DD_HH-mm-ss`
+
+Example:
+
+```
+exports/geocoding/geocoded-apartments_2026-03-17_14-05-30.csv
+exports/geocoding/geocoded-apartments_2026-03-17_14-05-30_onoffice-import.csv
+exports/geocoding/geocoded-apartments_2026-03-17_14-05-30.json
+```
+
+### Detailed CSV columns
+
+The detailed CSV (`geocoded-apartments_<timestamp>.csv`) contains:
+
+| Column | Description |
+|---|---|
+| `Id` | Internal onOffice technical estate ID |
+| `ImmoNr` | External property number from `objektnr_extern` |
+| `breitengrad` | Latitude (decimal degrees) |
+| `laengengrad` | Longitude (decimal degrees) |
+| `strasse` | Street name |
+| `hausnummer` | Building number |
+| `plz` | Postal code |
+| `ort` | City |
+| `geocode_status` | Result status (see below) |
+| `geocode_query` | Address string sent to Nominatim |
+| `geocode_display_name` | Full display name returned by Nominatim |
+
+### onOffice import CSV columns
+
+The import CSV (`geocoded-apartments_<timestamp>_onoffice-import.csv`) contains only the three columns onOffice needs for a coordinate import:
+
+| Column | Description |
+|---|---|
+| `ImmoNr` | External property number (`objektnr_extern`) |
+| `breitengrad` | Latitude |
+| `laengengrad` | Longitude |
+
+### Geocode status values
+
+Each record in the output carries a `geocode_status`:
+
+| Status | Meaning |
+|---|---|
+| `geocoded` | Coordinates were successfully resolved |
+| `skipped_existing` | Estate already had valid coordinates and `--force` was not passed |
+| `missing_address` | Street, postal code, or city was missing — cannot geocode |
+| `not_found` | Nominatim returned no results for the address |
+| `error` | An HTTP or network error occurred during the request |
+
+### JSON output structure
+
+The JSON file contains a `meta` block and a `results` array:
+
+```json
+{
+  "meta": {
+    "provider": "nominatim",
+    "force": false,
+    "startedAt": "2026-03-17T14:05:30.000Z",
+    "finishedAt": "2026-03-17T14:07:12.000Z",
+    "totals": {
+      "estates": 84,
+      "geocoded": 76,
+      "skippedExisting": 5,
+      "missingAddress": 1,
+      "notFound": 2,
+      "errors": 0
+    }
+  },
+  "results": [
+    {
+      "id": "12345",
+      "immoNr": "IMM-001",
+      "address": {
+        "streetName": "Musterstraße",
+        "buildingNumber": "10",
+        "zipCode": "10115",
+        "city": "Berlin"
+      },
+      "latitude": 52.52,
+      "longitude": 13.405,
+      "status": "geocoded",
+      "query": "Musterstraße 10, 10115, Berlin",
+      "displayName": "Musterstraße 10, Mitte, Berlin, 10115, Germany",
+      "cacheHit": false
+    }
+  ]
+}
+```
+
+---
+
+## Nominatim provider and rate limiting
+
+The script uses [Nominatim](https://nominatim.openstreetmap.org/) (OpenStreetMap's geocoding service) as its provider. Only `nominatim` is supported.
+
+To respect Nominatim's usage policy, the script enforces a minimum delay between requests. The default delay is **1100 ms** between each geocoding call. You can adjust this with `GEOCODER_DELAY_MS`.
+
+Results are cached in `exports/geocoding/nominatim-cache.json`. Addresses already present in the cache are resolved instantly without an HTTP request.
+
+---
+
+## Required environment variables
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `GEOCODER_USER_AGENT` | **Yes** | — | Identifies your application to Nominatim. Must be a descriptive string (e.g. `hope-apartments-geocoder contact@example.com`). The script throws an error if this is missing. |
+| `GEOCODER_EMAIL` | No | — | Contact email sent to Nominatim in the request. Recommended for high-volume usage. |
+| `GEOCODER_COUNTRY_CODE` | No | `de` | ISO 3166-1 alpha-2 country code used to restrict geocoding results. |
+| `GEOCODER_DELAY_MS` | No | `1100` | Minimum delay in milliseconds between Nominatim requests. |
+| `GEOCODER_TIMEOUT_MS` | No | `4000` | Timeout in milliseconds for inline geocoding used by the HTTP API on `GET /apartments`. Not used by the bulk script. |
+
+<Note>
+  `GEOCODER_USER_AGENT` is mandatory. Nominatim requires a meaningful User-Agent string to identify the caller. Requests without it are blocked and the script will exit with an error.
+</Note>
+
+---
+
+## CLI options
+
+You can pass additional options after `--`:
+
+| Option | Description |
+|---|---|
+| `--force` | Recalculate coordinates even if the estate already has them |
+| `--output-dir <dir>` | Write output files to a custom directory (default: `exports/geocoding`) |
+| `--cache-file <file>` | Use a custom path for the Nominatim cache JSON (default: `exports/geocoding/nominatim-cache.json`) |
+| `--provider <name>` | Geocoding provider — only `nominatim` is supported |
+| `--help`, `-h` | Print usage information |
+
+Example with custom output directory:
+
+```bash
+npm run geocode:apartments -- --output-dir /tmp/geocoding-run --force
+```

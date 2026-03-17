@@ -1,0 +1,134 @@
+---
+title: "CLI export"
+description: "Export apartment data to JSON files using the command-line export script"
+---
+
+The CLI export script lets you fetch live apartment data from onOffice and write it to a timestamped JSON file without starting the HTTP server. This is useful for backups, data pipelines, or one-off snapshots.
+
+---
+
+## Running the export
+
+```bash
+npm run export
+```
+
+This invokes `node export-apartments.js`, which in turn calls `runApartmentExport()` from `lib/apartment-export.js`. The script:
+
+1. Loads environment variables from `.env`
+2. Fetches all published apartment estates live from onOffice
+3. Maps each estate to the normalized export schema
+4. Optionally enriches records with geocoded coordinates (if `GEOCODER_USER_AGENT` is set)
+5. Fetches all photos for the returned estate IDs
+6. Writes the result to a timestamped JSON file
+
+On success the script prints:
+
+```
+OK: exports/apartments/export_2026-03-17_14-05-30.json generated with apartments and images. Apartments: 84
+```
+
+---
+
+## Output location and filename
+
+Files are written to:
+
+```
+exports/apartments/<prefix>_YYYY-MM-DD_HH-mm-ss.json
+```
+
+The default prefix is `export`. The directory is created automatically if it does not exist.
+
+Example output path:
+
+```
+exports/apartments/export_2026-03-17_14-05-30.json
+```
+
+---
+
+## Output file structure
+
+The file contains a JSON array of apartment objects — the same schema returned by `GET /apartments`:
+
+```json
+[
+  {
+    "id": "12345",
+    "address": {
+      "buildingNumber": "10",
+      "streetName": "Musterstraße",
+      "neighborhood": null,
+      "city": "Berlin",
+      "zipCode": "10115"
+    },
+    "latitude": 52.52,
+    "longitude": 13.405,
+    "roomsTotal": 3,
+    "bedrooms": 2,
+    "bathrooms": 1,
+    "areaSqft": 753.47,
+    "photos": [
+      {
+        "url": "https://cdn.example.com/photo.jpg",
+        "type": "Titelbild",
+        "title": "Living room",
+        "originalname": "living-room.jpg",
+        "modified": "1709123456"
+      }
+    ],
+    "features": {
+      "elevator": [],
+      "balcony": true,
+      "furnished": null
+    },
+    "description": "Bright apartment in Mitte...",
+    "locationDescription": "Located near Alexanderplatz...",
+    "equipmentDescription": "Modern kitchen, underfloor heating...",
+    "availability": {
+      "from": "2026-04-01",
+      "until": null
+    },
+    "rent": {
+      "warmRent": 1450.0,
+      "coldRent": 1200.0,
+      "currency": "EUR"
+    },
+    "deposit": "3600",
+    "floorLevel": "3"
+  }
+]
+```
+
+See the [Partner integration guide](/guides/partner-integration) for a full description of every field.
+
+---
+
+## Data source
+
+The export script uses the same `fetchApartmentsLive()` function as the HTTP API. Every run performs a live sync from onOffice — there is no local cache. The onOffice query filters for:
+
+- `status = 1` (published)
+- `veroeffentlichen = 1` (marked for publication)
+- `nutzungsart = waz` (residential use)
+- `objektart = wohnung` (apartment type)
+
+Results are sorted by `kaufpreis ASC`, then `warmmiete ASC`.
+
+---
+
+## Required environment variables
+
+The script reads credentials from `.env` in the current working directory:
+
+| Variable | Required | Description |
+|---|---|---|
+| `ONOFFICE_TOKEN` | Yes | onOffice API token |
+| `ONOFFICE_SECRET` | Yes | onOffice API secret |
+| `ONOFFICE_URL` | No | onOffice endpoint (defaults to `https://api.onoffice.de/api/stable/api.php`) |
+| `GEOCODER_USER_AGENT` | No | If set, missing coordinates are enriched via Nominatim before export |
+
+<Tip>
+  If `GEOCODER_USER_AGENT` is not set, apartments that lack coordinates in onOffice will have `latitude: null` and `longitude: null` in the export file.
+</Tip>

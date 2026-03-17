@@ -1,80 +1,105 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get the Hope Apartments API running and make your first request"
 ---
 
-## Get started in three steps
+This guide walks you through installing the Hope Apartments API locally, configuring your credentials, and making your first authenticated request to `GET /apartments`.
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  You need a valid `ONOFFICE_TOKEN` and `ONOFFICE_SECRET` from onOffice before the API can return live apartment data. Contact your onOffice account manager if you do not have these credentials.
+</Note>
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Install dependencies">
+    Clone the repository, then install Node.js dependencies. The API requires Node.js 18 or later.
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    <CodeGroup>
 
-### Step 2: Deploy your changes
+    ```bash npm
+    npm install
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash yarn
+    yarn install
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    </CodeGroup>
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Copy the example environment file">
+    The repository ships with an `.env.example` that lists every supported variable with safe defaults.
 
-### Step 3: Go live
+    ```bash
+    cp .env.example .env
+    ```
+  </Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+  <Step title="Fill in your credentials">
+    Open `.env` in your editor and set the required onOffice values:
+
+    ```bash .env
+    ONOFFICE_URL=https://api.onoffice.de/api/stable/api.php
+    ONOFFICE_TOKEN=your_onoffice_token_here
+    ONOFFICE_SECRET=your_onoffice_secret_here
+    ```
+
+    All other variables have working defaults for local development. See [Environment variables](/environment-variables) for the full reference.
+  </Step>
+
+  <Step title="Start the server">
+    ```bash
+    npm run api
+    ```
+
+    The server starts on `http://localhost:3000` by default. You can change the port with `EXPORT_API_PORT` in your `.env` file.
+
+    <Tip>
+      The root route `GET /` serves a public landing page with links to partner docs, the admin UI, and the health endpoint. Visit `http://localhost:3000/health` to confirm the server is running.
+    </Tip>
+  </Step>
+
+  <Step title="Make your first request">
+    Call `GET /apartments` using the `X-API-Key` header. Replace the placeholder below with an active API key.
+
+    ```bash
+    API_KEY="hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy"
+
+    curl -X GET "http://localhost:3000/apartments" \
+      -H "X-API-Key: ${API_KEY}"
+    ```
+
+    A successful response returns a JSON object with two top-level keys:
+
+    ```json
+    {
+      "apartments": [
+        {
+          "id": "...",
+          "title": "..."
+        }
+      ],
+      "meta": {
+        "requestedBy": "partner-a",
+        "authType": "api_key",
+        "count": 84,
+        "startedAt": "2026-03-06T10:00:00.000Z",
+        "finishedAt": "2026-03-06T10:00:03.000Z",
+        "durationMs": 3000
+      }
+    }
+    ```
+
+    - `apartments` — array of normalized apartment objects fetched live from onOffice.
+    - `meta` — request metadata including the partner ID, authentication type, result count, and timing.
+
+    <Warning>
+      Each call to `GET /apartments` triggers a live sync from onOffice. If another sync is already in progress the API returns `409 Conflict`. Retry the request after a short delay.
+    </Warning>
+  </Step>
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+- Read the full [Environment variables](/environment-variables) reference to configure rate limiting, JWT auth, and geocoding.
+- Browse the interactive API reference at `http://localhost:3000/docs/public` once your server is running.
+- See the README for [deployment instructions](https://github.com) and CLI export and geocoding modes.

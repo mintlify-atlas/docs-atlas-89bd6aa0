@@ -1,0 +1,77 @@
+---
+title: 'Get API key stats'
+description: 'Retrieve aggregate statistics about API keys and recent authentication activity.'
+---
+
+Returns summary counts across all API keys and recent authentication activity from the audit log.
+
+**`GET /api-keys/stats`**
+
+## Authentication
+
+Requires a Bearer token from a user with the `admin` or `developer` role.
+
+```
+Authorization: Bearer <token>
+```
+
+## Response
+
+<ResponseField name="stats" type="object" required>
+  Aggregate statistics object.
+
+  <Expandable title="stats properties" defaultOpen>
+    <ResponseField name="totalKeys" type="number" required>
+      Total number of API keys in the system, across all states.
+    </ResponseField>
+    <ResponseField name="activeKeys" type="number" required>
+      Number of keys that are currently active (`isActive = true` and not revoked).
+    </ResponseField>
+    <ResponseField name="revokedKeys" type="number" required>
+      Number of keys that are inactive or have a revocation timestamp.
+    </ResponseField>
+    <ResponseField name="expiredKeys" type="number" required>
+      Number of keys whose `expiresAt` timestamp is in the past.
+    </ResponseField>
+    <ResponseField name="lastKeyUseAt" type="string | null" required>
+      ISO 8601 timestamp of the most recent successful API key authentication across all keys, or `null` if no key has ever been used.
+    </ResponseField>
+    <ResponseField name="apiKeyUsed24h" type="number" required>
+      Number of successful API key authentications recorded in the audit log in the past 24 hours.
+    </ResponseField>
+    <ResponseField name="apiKeyAuthFailed24h" type="number" required>
+      Number of failed API key authentication attempts recorded in the audit log in the past 24 hours.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Example
+
+```bash
+curl --request GET \
+  --url https://api.hopeapartments.com/api-keys/stats \
+  --header 'Authorization: Bearer <token>'
+```
+
+```json
+{
+  "stats": {
+    "totalKeys": 14,
+    "activeKeys": 11,
+    "revokedKeys": 3,
+    "expiredKeys": 1,
+    "lastKeyUseAt": "2026-03-17T09:45:00.000Z",
+    "apiKeyUsed24h": 382,
+    "apiKeyAuthFailed24h": 4
+  }
+}
+```
+
+## Errors
+
+| Status | Error code | Description |
+|--------|-----------|-------------|
+| `401` | `Unauthorized` | Missing or invalid Bearer token. |
+| `403` | `Forbidden` | Authenticated user does not have `admin` or `developer` role. |
+| `503` | `ApiKeyServiceNotConfigured` | `DATABASE_URL` is not configured. |
+| `500` | `ApiKeyStatsFailed` | Unexpected server error. |

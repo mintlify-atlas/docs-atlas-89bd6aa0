@@ -1,0 +1,218 @@
+---
+title: "Troubleshooting"
+description: "Diagnose and fix common issues with the Hope Apartments API"
+---
+
+This page covers the most common errors and operational issues you may encounter, along with their causes and fixes. For each scenario, use the health endpoint to confirm the server is running before investigating further.
+
+## Health endpoint
+
+Before debugging any issue, verify the server is up and check its current state:
+
+```bash
+curl https://your-service.railway.app/health
+```
+
+The response returns a JSON object:
+
+```json
+{
+  "status": "ok",
+  "uptimeSec": 3600,
+  "now": "2026-03-17T10:00:00.000Z",
+  "authEnabled": true
+}
+```
+
+| Field | Description |
+| ----- | ----------- |
+| `status` | Always `ok` if the server is responding. |
+| `uptimeSec` | Seconds since the process started. A very low value indicates a recent restart. |
+| `now` | Current server time in ISO 8601 format. |
+| `authEnabled` | `true` if both `DATABASE_URL` and `JWT_ACCESS_SECRET` are set. `false` means auth endpoints are inactive. |
+
+If `GET /health` does not return `200`, the server is not running. Check Railway's deployment logs for startup errors.
+
+## Common issues
+
+<AccordionGroup>
+  <Accordion title="401 Unauthorized — invalid or missing X-API-Key">
+    **Cause:** The `X-API-Key` header is missing, the key is formatted incorrectly, the key is inactive or revoked, or the secret does not match the stored SHA-256 hash.
+
+    **Fix:**
+
+    1. Confirm the header is present and the value has no leading or trailing spaces:
+
+       ```bash
+       curl https://your-service.railway.app/apartments \
+         -H "X-API-Key: hop_live_xxxxxxxxxxxx_yyyyyyyyyyyyyyyy"
+       ```
+
+    2. Verify the key is active using the admin UI at `/admin` or the API:
+
+       ```bash
+       ACCESS_TOKEN="replace_with_admin_or_developer_token"
+       KEY_ID="hop_live_a1b2c3d4e5f6"
+
+       curl "https://your-service.railway.app/api-keys/${KEY_ID}" \
+         -H "Authorization: Bearer ${ACCESS_TOKEN}"
+       ```
+
+       Check the `isActive`, `revokedAt`, and `expiresAt` fields in the response.
+
+    3. If the key is compromised or lost, rotate it to issue a new one:
+
+       ```bash
+       curl -X POST "https://your-service.railway.app/api-keys/${KEY_ID}/rotate" \
+         -H "Authorization: Bearer ${ACCESS_TOKEN}"
+       ```
+
+    4. If `DATABASE_URL` is not set, the API key service is not configured and all requests to `GET /apartments` return `503 ApiKeyAuthNotConfigured`.
+  </Accordion>
+
+  <Accordion title="409 Conflict — concurrent sync already in progress">
+    **Cause:** `GET /apartments` triggers a live fetch from onOffice on every request. The API allows only one live sync at a time. If a second request arrives while a sync is running, the API returns `409 Conflict` with the error code `Conflict`.
+
+    ```json
+    {
+      "error": "Conflict",
+      "message": "Another live onOffice sync is already running."
+    }
+    ```
+
+    **Fix:**
+
+    - Wait for the in-progress request to complete and retry. onOffice fetches typically take 2–5 seconds.
+    - If `409` responses are frequent, check whether multiple partners are calling `GET /apartments` simultaneously at high frequency. Consider staggering requests or adding a client-side retry with backoff.
+    - If the API appears stuck in a `409` state after a restart, verify that `uptimeSec` from `GET /health` is greater than zero — the in-flight flag resets on each process start.
+  </Accordion>
+
+  <Accordion title="429 Too Many Requests — rate limit exceeded">
+    **Cause:** The in-memory rate limiter has rejected the request. By default the limit is 60 requests per 60-second window per API key (or per IP if no key is present).
+
+    **Fix:**
+
+    1. Wait for the rate limit window to reset. The `Retry-After` header (if present) indicates when the window resets.
+
+    2. If the default limits are too restrictive for a legitimate partner, increase them via environment variables:
+
+       ```bash
+       EXPORT_API_RATE_LIMIT_WINDOW_SEC=60
+       EXPORT_API_RATE_LIMIT_MAX_REQUESTS=120
+       ```
+
+    3. If the `429` responses come from an unexpected source, check the audit log for the partner ID associated with the key:
+
+       ```bash
+       curl "https://your-service.railway.app/audit-logs?partnerId=partner-name&limit=50" \
+         -H "Authorization: Bearer ${ACCESS_TOKEN}"
+       ```
+
+    <Note>
+      Rate limiting is in-memory and per process. If Railway scales your service to multiple instances, each instance maintains its own counter. The effective limit across all instances is `EXPORT_API_RATE_LIMIT_MAX_REQUESTS` × number of instances.
+    </Note>
+  </Accordion>
+
+  <Accordion title="500 LiveFetchFailed — onOffice API error">
+    **Cause:** The live fetch from onOffice failed. This can happen when `ONOFFICE_TOKEN` or `ONOFFICE_SECRET` are incorrect, the onOffice API is unreachable, or the response data could not be mapped to the expected schema.
+
+    ```json
+    {
+      "error": "LiveFetchFailed",
+      "message": "..."
+    }
+    ```
+
+    **Fix:**
+
+    1. Check that `ONOFFICE_TOKEN` and `ONOFFICE_SECRET` are set correctly in Railway's **Variables** panel. Trailing spaces or newlines in the value are a common cause.
+
+    2. Verify the onOffice endpoint is reachable:
+
+       ```bash
+       curl -I https://api.onoffice.de/api/stable/api.php
+       ```
+
+    3. If you are using a custom `ONOFFICE_URL`, confirm it points to a valid onOffice endpoint.
+
+    4. Review Railway's deployment logs for the full error message. The `message` field in the response contains the raw error text from the failed fetch or mapping step.
+  </Accordion>
+
+  <Accordion title="503 on auth endpoints — DATABASE_URL or JWT_ACCESS_SECRET not set">
+    **Cause:** `POST /auth/login`, `GET /auth/me`, `POST /auth/refresh`, and `POST /auth/logout` all require both `DATABASE_URL` and `JWT_ACCESS_SECRET` to be configured. Until these variables are set, the `requireConfiguredAuth` middleware rejects all requests with `503`.
+
+    The `authEnabled` field in `GET /health` will be `false` when this is the case.
+
+    **Fix:**
+
+    1. Set `DATABASE_URL` to a valid PostgreSQL connection string in Railway's **Variables** panel.
+
+    2. Set `JWT_ACCESS_SECRET` to a long random string:
+
+       ```bash
+       # Generate a suitable secret
+       openssl rand -hex 32
+       ```
+
+    3. Redeploy the service. After redeployment, `GET /health` should return `"authEnabled": true`.
+
+    4. Run the database migration if you have not already. See [Database setup](/operations/database-setup) for instructions.
+  </Accordion>
+
+  <Accordion title="503 ApiKeyServiceNotConfigured — API key management unavailable">
+    **Cause:** The `/api-keys`, `/api-keys/stats`, and `/audit-logs` endpoints require `DATABASE_URL` to be set. If the database is not configured, these endpoints return `503` with the error code `ApiKeyServiceNotConfigured` or `AuditServiceNotConfigured`.
+
+    ```json
+    {
+      "error": "ApiKeyServiceNotConfigured",
+      "message": "API key service requires DATABASE_URL."
+    }
+    ```
+
+    **Fix:**
+
+    - Set `DATABASE_URL` and redeploy. The API key service initializes a PostgreSQL connection pool on the first request after the variable is present.
+    - Verify the connection string is valid by running a test query against the database directly:
+
+      ```bash
+      psql "$DATABASE_URL" -c "SELECT 1"
+      ```
+  </Accordion>
+</AccordionGroup>
+
+## Startup errors
+
+If the service fails to start, Railway logs the error during the deploy phase. Common startup failures:
+
+| Symptom | Likely cause |
+| ------- | ------------ |
+| `Cannot find module` | `npm install` did not complete or `node_modules` is missing |
+| `EADDRINUSE` | Another process is using the same port (only relevant locally) |
+| `SyntaxError` in app.js | Invalid JSON in `docs/openapi.json` or `docs/openapi.public.json` |
+| Process exits immediately with code 1 | Unhandled exception during startup — check Railway logs for the stack trace |
+
+## Checking Railway logs
+
+To view live logs from your deployed service:
+
+```bash
+# Using the Railway CLI
+railway logs
+
+# Or tail logs for a specific service
+railway logs --service your-service-name
+```
+
+Look for lines logged by the server at startup — they confirm which features are active:
+
+```
+Hope Apartments API listening on port 8080
+Admin UI enabled
+Docs enabled (JWT/session protected)
+Public docs enabled
+App auth enabled (database + JWT)
+Login rate limiting enabled (10/300s)
+Rate limiting enabled (60/60s)
+```
+
+If `App auth disabled` appears, `DATABASE_URL` or `JWT_ACCESS_SECRET` is missing.
